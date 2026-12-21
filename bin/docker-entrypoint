@@ -1,14 +1,6 @@
 #!/usr/bin/env ruby
 # ruby rather than bash: the hardened runtime image has no shell
 
-# orchard volumes mount root-owned with no fsGroup, so start as root, take storage/, then drop to nonroot
-if Process.uid.zero?
-  File.chown(65532, 65532, "storage")
-  Process.groups = [ 65532 ]
-  Process::GID.change_privilege(65532)
-  Process::UID.change_privilege(65532)
-end
-
 puts "Running database migrations..."
 system("ruby", "bin/rails", "db:prepare", exception: true)
 puts "Database ready!"

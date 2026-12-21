@@ -16,9 +16,6 @@ production:
   clear_solid_queue_failed_jobs:
     command: "SolidQueue::FailedExecution.where(created_at: ...7.days.ago).discard_all_in_batches"
     schedule: every day at 4am
-  purge_unattached_blobs:
-    command: "ActiveStorage::Blob.unattached.where(created_at: ...2.days.ago).find_each(&:purge_later)"
-    schedule: every day at 5am
   airtable_sync:
     class: AirtableJob
     queue: default

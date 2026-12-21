@@ -50,42 +50,6 @@ window.addEventListener("mousedown", (e) => {
 });
 window.addEventListener("mouseup", () => (clicked = false));
 
-// Cache for fetched image URLs to avoid repeated API calls
-const imageCache = new Map<string, string | null>();
-
-// Fetches a cached image from the API and updates the DOM
-async function fetchCachedImage(airtableId: string, originalUrl: string, containerId: string) {
-    // Check local cache first
-    if (imageCache.has(airtableId)) {
-        const cachedUrl = imageCache.get(airtableId);
-        updateImageContainer(containerId, cachedUrl);
-        return;
-    }
-
-    try {
-        const response = await fetch(`/api/v1/cached_images/${airtableId}?url=${encodeURIComponent(originalUrl)}`);
-        const data = await response.json();
-
-        if (data.cached && data.url) {
-            imageCache.set(airtableId, data.url);
-            updateImageContainer(containerId, data.url);
-        } else {
-            // Image is being cached, retry after a delay
-            imageCache.set(airtableId, null);
-            setTimeout(() => {
-                imageCache.delete(airtableId);
-                const container = document.getElementById(containerId);
-                if (container) {
-                    fetchCachedImage(airtableId, originalUrl, containerId);
-                }
-            }, 2000);
-        }
-    } catch (error) {
-        console.error('Failed to fetch cached image:', error);
-        updateImageContainer(containerId, null);
-    }
-}
-
 function updateImageContainer(containerId: string, imageUrl: string | null) {
     const container = document.getElementById(containerId);
     if (!container) return;
@@ -645,7 +609,7 @@ async function buildScene() {
                 // Only fetch image once per ship selection
                 if (lastFetchedShipId !== si.id) {
                     lastFetchedShipId = si.id;
-                    fetchCachedImage(si.id, si.screenshot_url, imgId);
+                    updateImageContainer(imgId, `/api/v1/screenshots/${si.id}`);
                 }
             }
 

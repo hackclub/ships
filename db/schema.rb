@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_04_08_205325) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_21_050000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -107,15 +107,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_04_08_205325) do
     t.string "status"
     t.datetime "updated_at", null: false
     t.index ["creator_id"], name: "index_blazer_queries_on_creator_id"
-  end
-
-  create_table "cached_images", force: :cascade do |t|
-    t.string "airtable_id", null: false
-    t.datetime "created_at", null: false
-    t.datetime "expires_at"
-    t.string "original_url"
-    t.datetime "updated_at", null: false
-    t.index ["airtable_id"], name: "index_cached_images_on_airtable_id", unique: true
   end
 
   create_table "console1984_commands", force: :cascade do |t|

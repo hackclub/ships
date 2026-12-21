@@ -76,10 +76,10 @@ class DocsController < ApplicationController
         method: "GET",
         path: "/api/v1/cached_images/:id",
         auth: false,
-        description: "Returns cached image data by Airtable ID.",
+        description: "Returns the screenshot URL for an Airtable ID (redirects to a fresh Airtable URL).",
         response: [
-          { field: "original_url", type: "string", description: "Original image URL" },
-          { field: "cached_url", type: "string", description: "Cached/proxied image URL" }
+          { field: "cached", type: "boolean", description: "Always true" },
+          { field: "url", type: "string", description: "Screenshot URL" }
         ]
       },
       {
