@@ -13,7 +13,7 @@ import {
     fragmentDetailedShipShadowShader,
 } from "../lib/gpu";
 import localforage from "localforage";
-import anime from "animejs/lib/anime.es.js";
+import { animate } from "animejs";
 
 const canvasSelector = "#app > canvas";
 const loadingProgressDisplay = document.querySelector(
@@ -744,13 +744,11 @@ ${imageHtml}
 
         if (!initialised) {
             initialised = true;
-            anime({
-                targets: "#app > #cover",
+            animate("#app > #cover", {
                 opacity: 0,
-                easing: "easeInOutSine",
+                ease: "inOutSine",
                 duration: 1_000,
                 delay: 500,
-                direction: "forward",
             });
         }
 

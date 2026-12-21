@@ -27,9 +27,8 @@ A dashboard for Hack Club's YSWS (You Ship, We Ship) program. Track your shipped
 
 ### Prerequisites
 
-- Ruby 3.4.3
-- Node.js 20+
-- pnpm
+- Ruby 4.0
+- bun
 - PostgreSQL (production) or SQLite (development)
 
 ### Installation
@@ -37,7 +36,7 @@ A dashboard for Hack Club's YSWS (You Ship, We Ship) program. Track your shipped
 ```bash
 # Install dependencies
 bundle install
-pnpm install
+bun install
 
 # Setup database
 bin/rails db:prepare
