@@ -3,6 +3,9 @@
 class CacheImageJob < ApplicationJob
   queue_as :default
 
+  # every page view and client poll enqueues one, so drop duplicates while one is pending
+  limits_concurrency key: ->(airtable_id, _original_url) { airtable_id }, duration: 5.minutes, on_conflict: :discard
+
   # @param airtable_id [String] The Airtable record ID
   # @param original_url [String] The Airtable image URL to download
   def perform(airtable_id, original_url)
