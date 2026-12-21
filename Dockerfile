@@ -48,7 +48,8 @@ COPY --from=build /usr/local/lib/libjemalloc.so.2 /usr/local/lib/libjemalloc.so.
 COPY --from=build /usr/local/bundle /usr/local/bundle
 COPY --from=build --chown=65532:65532 /rails /rails
 
-USER 65532
+# entrypoint drops to 65532 after taking ownership of the storage volume
+USER 0
 
 # Entrypoint prepares the database.
 ENTRYPOINT ["ruby", "bin/docker-entrypoint"]
