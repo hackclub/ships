@@ -6,6 +6,11 @@ module Api
       # Use ?all=true to get all entries (slower).
       # Use ?boba=false to exclude "Boba Drops" entries.
       def index
+        if params[:all] == "true"
+          response.headers["Retry-After"] = "3600"
+          return render json: { error: "all=true is temporarily unavailable" }, status: :service_unavailable
+        end
+
         cache_scope = params[:all] == "true" ? "all" : "recent"
         exclude_boba = params[:boba] == "false"
         boba_key = exclude_boba ? "no_boba" : "boba"
