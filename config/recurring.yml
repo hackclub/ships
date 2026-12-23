@@ -20,3 +20,7 @@ production:
     class: AirtableJob
     queue: default
     schedule: every 3 hours
+  refresh_ysws_entries_export:
+    class: RefreshYswsEntriesExportJob
+    queue: default
+    schedule: every hour at minute 30

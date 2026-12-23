@@ -89,8 +89,7 @@ class AirtableJob < ApplicationJob
       end
     end
 
-    # Invalidate cache after sync
-    Rails.cache.delete("api/v1/ysws_entries")
+    RefreshYswsEntriesExportJob.perform_later
 
     # Record successful run time for slow mode check
     Rails.cache.write(CACHE_KEY, Time.current)
