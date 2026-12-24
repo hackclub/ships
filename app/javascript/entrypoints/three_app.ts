@@ -42,7 +42,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
 const ZOOM_TIME = 1_500;
 const TAP_SLOP = 8;
-const PANELS = "#details, .topbar, .notice";
+const PANELS = "#details, #random-ship, .topbar, .notice";
 const onPanel = (e: Event) => (e.target as HTMLElement).closest?.(PANELS);
 
 const helm = new Helm();
@@ -238,11 +238,14 @@ async function buildScene() {
     sea.add(fleet.group);
     let boatsOnGlobe = false;
 
+    const randomShipButton = document.getElementById("random-ship") as HTMLButtonElement | null;
+
     const logFailure = (error: unknown) => console.error("Failed to load the boats", error);
     loadBoat("ship_lod_space.glb")
         .then((geometry) => {
             fleet.addGlobeModel(geometry, planet);
             boatsOnGlobe = true;
+            if (randomShipButton && fleet.count > 0) randomShipButton.hidden = false;
         })
         .catch(logFailure);
     Promise.all(["ship_lod_mid.glb", "ship_lod_far.glb", "ship_lod_high.glb"].map(loadBoat))
@@ -337,6 +340,28 @@ async function buildScene() {
         helm.sailTo(target, performance.now());
         nextShip = index;
     }
+
+    function zoomToRandomShip() {
+        if (!boatsOnGlobe || fleet.count === 0) return;
+
+        let index = Math.floor(Math.random() * fleet.count);
+        if (fleet.count > 1 && index === fleet.selected) {
+            index = (index + 1 + Math.floor(Math.random() * (fleet.count - 1))) % fleet.count;
+        }
+
+        if (scrollPos > 0.5) {
+            sailTo(index);
+            return;
+        }
+
+        aimed = true;
+        fleet.selected = index;
+        const point = planet.localToWorld(fleet.position(index).clone());
+        helm.place(point, viewer);
+        zoomTo(1);
+    }
+
+    randomShipButton?.addEventListener("click", zoomToRandomShip);
 
     window.addEventListener("pointerdown", (event) => {
         if (onPanel(event) || !event.isPrimary || event.button !== 0 || scrollPos < 0.9 || zoom || helm.sailing) return;
