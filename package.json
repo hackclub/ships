@@ -9,7 +9,6 @@
   "dependencies": {
     "animejs": "^5.1.0",
     "localforage": "^1.10.0",
-    "three": "^0.187.0",
-    "three.meshline": "^2.0.0"
+    "three": "^0.187.0"
   }
 }

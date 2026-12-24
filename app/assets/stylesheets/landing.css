@@ -78,6 +78,8 @@
   justify-content: center;
   gap: 3rem;
   background: var(--night);
+  touch-action: none;
+  user-select: none;
 }
 
 #cover svg {

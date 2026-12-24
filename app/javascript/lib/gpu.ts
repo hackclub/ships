@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { patchHidesPlanet, seaShading } from "./sea";
+import { patchHidesPlanet, polarGrid, SEA_UNIT, seaShading } from "./sea";
 
 export const perlin = `
   //	<https://www.shadertoy.com/view/4dS3Wd>
@@ -85,6 +85,16 @@ export const perlin = `
   }
   `;
 
+export const terrain = `
+  // the planet's height with finer octaves than the globe's mesh can hold
+  float terrain(vec3 p) {
+      return fbm(p)
+        + (noise(p * 64.0) - 0.5) * 0.0079
+        + (noise(p * 131.0) - 0.5) * 0.0042
+        + (noise(p * 270.0) - 0.5) * 0.0022;
+  }
+`;
+
 export const vertexShader = `
   ${perlin}
 
@@ -107,6 +117,43 @@ export const vertexShader = `
   }
 `;
 
+/** Land around the boat. Its flat polar mesh is wrapped onto the planet and raised by the full terrain. */
+const nearLandVertexShader = `
+  ${perlin}
+  ${terrain}
+
+  uniform float planetAmplitude;
+  uniform float waterLevel;
+  uniform mat3 planetFromSea;
+  uniform mat4 seaFromPlanet;
+  varying vec3 vPosition;
+  varying vec3 vWorld;
+  varying vec3 vSea;
+
+  void main() {
+      float angle = length(position.xz);
+      vec2 bearing = angle > 0.0 ? position.xz / angle : vec2(0.0);
+      vPosition = planetFromSea * vec3(bearing.x * sin(angle), cos(angle), bearing.y * sin(angle));
+
+      vec3 raised = vPosition * (1.0 + (max(waterLevel, terrain(vPosition)) - .65) * planetAmplitude);
+      vWorld = (modelMatrix * vec4(raised, 1.0)).xyz;
+      vSea = (seaFromPlanet * vec4(raised, 1.0)).xyz;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(raised, 1.0);
+  }
+`;
+
+export function buildNearLand(planetMaterial: THREE.ShaderMaterial, isMobile: boolean): THREE.Mesh {
+    const material = new THREE.ShaderMaterial({
+        uniforms: planetMaterial.uniforms,
+        vertexShader: nearLandVertexShader,
+        fragmentShader: planetMaterial.fragmentShader,
+    });
+    const mesh = new THREE.Mesh(polarGrid(0.75, isMobile ? 140 : 260, isMobile ? 160 : 320, 1.7), material);
+    mesh.frustumCulled = false;
+    mesh.visible = false;
+    return mesh;
+}
+
 export const fragmentShader = `
   uniform float waterLevel;
   uniform float scrollPos;
@@ -115,8 +162,10 @@ export const fragmentShader = `
   uniform vec3 sunOnPlanet;
   varying vec3 vPosition;
   varying vec3 vWorld;
+  uniform mat3 planetFromSea;
 
 ${perlin}
+${terrain}
 ${seaShading}
 
   float easeInExpo(float x) {
@@ -142,12 +191,10 @@ ${seaShading}
       return mix(color, vec3(0.86, 0.95, 0.95), surf * 0.75);
   }
 
-  // the planet's height with finer octaves than its mesh can hold
-  float terrain(vec3 p) {
-      return fbm(p)
-        + (noise(p * 64.0) - 0.5) * 0.0079
-        + (noise(p * 131.0) - 0.5) * 0.0042
-        + (noise(p * 270.0) - 0.5) * 0.0022;
+  const float TO_BOATS = ${(1 / SEA_UNIT).toFixed(1)};
+
+  float ground(vec2 q) {
+      return noise(q * 0.9) * 0.45 + noise(q * 2.3 + 5.0) * 0.3 + noise(q * 6.1) * 0.17 + noise(q * 15.0) * 0.08;
   }
 
   vec3 land(vec3 p, float height) {
@@ -158,8 +205,24 @@ ${seaShading}
       slope *= planetAmplitude / STEP;
       vec3 normal = normalize(p - (east * slope.x + north * slope.y) * 0.8);
 
-      float altitude = (height - waterLevel) / 0.15;
       float steep = 1.0 - dot(normal, p);
+
+      // detail for the ground around the boat, too fine to show from space
+      float near = closeUp * (1.0 - smoothstep(25.0, 110.0, length(vSea - seaCamera)));
+      vec2 q = vSea.xz + seaDrift + vSea.y * vec2(0.43, 0.61);
+      float bump = 0.5;
+      if (near > 0.0) {
+        const float GAP = 0.09;
+        bump = ground(q);
+        vec2 lean = vec2(ground(q + vec2(GAP, 0.0)), ground(q + vec2(0.0, GAP))) - bump;
+        vec3 seaEast = planetFromSea * vec3(1.0, 0.0, 0.0);
+        vec3 seaSouth = planetFromSea * vec3(0.0, 0.0, 1.0);
+        float rough = mix(0.25, 1.0, smoothstep(0.1, 0.35, steep));
+        normal = normalize(normal - (seaEast * lean.x + seaSouth * lean.y) / GAP * 0.75 * rough * near);
+      }
+
+      float altitude = (height - waterLevel) / 0.15;
+      steep += (bump - 0.5) * 0.16 * near;
       float patches = fbm(p * 9.0 + 3.0);
       float speckle = noise(p * 420.0) * 0.6 + noise(p * 900.0) * 0.4;
 
@@ -173,7 +236,30 @@ ${seaShading}
       color = mix(color, scrub, smoothstep(0.22, 0.42, altitude + wander * 0.7));
       color = mix(color, rock, max(smoothstep(0.42, 0.62, altitude + wander * 0.5), smoothstep(0.16, 0.36, steep)));
       color = mix(color, vec3(0.78, 0.84, 0.92), smoothstep(0.66, 0.76, altitude + wander * 0.35) * (1.0 - smoothstep(0.3, 0.55, steep)));
-      color = mix(vec3(0.62, 0.50, 0.32) * (0.85 + 0.25 * speckle), color, smoothstep(0.012, 0.035, altitude + (speckle - 0.5) * 0.012));
+      color *= mix(1.0, 0.55 + 0.9 * bump, near);
+
+      vec3 sand = vec3(0.62, 0.50, 0.32) * (0.85 + 0.25 * speckle);
+      float beach = 1.0 - smoothstep(0.012, 0.035, altitude + (speckle - 0.5) * 0.012);
+      if (closeUp > 0.0) {
+        float rise = (height - waterLevel) * planetAmplitude * TO_BOATS;
+        float width = mix(0.5, 3.4, smoothstep(0.35, 0.65, noise(p * 60.0)));
+        float narrow = 1.0 - smoothstep(width * 0.6, width, rise + (bump - 0.5) * 1.6);
+        vec3 stone = mix(vec3(0.07, 0.062, 0.055), vec3(0.24, 0.215, 0.18), bump);
+        float crag = smoothstep(0.3, 0.5, steep + (bump - 0.5) * 0.35);
+        float boulders = smoothstep(0.62, 0.68, noise(q * 1.15 + 31.0) + (bump - 0.5) * 0.25) * (1.0 - smoothstep(1.2, 2.6, rise));
+
+        color = mix(color, stone, closeUp * crag * (1.0 - smoothstep(3.0, 9.0, rise)));
+        sand = mix(sand, sand * (0.8 + 0.4 * bump), near);
+        sand = mix(sand, stone, closeUp * max(crag, boulders * near));
+        beach = mix(beach, narrow, closeUp);
+
+        float tide = 0.32 + 0.1 * sin(seconds * 0.7 + noise(q * 0.35) * 5.0) + (bump - 0.5) * 0.5;
+        float wet = closeUp * (1.0 - smoothstep(tide, tide + 0.35, rise));
+        sand *= mix(1.0, 0.42, wet);
+        float weed = smoothstep(0.55, 0.7, noise(q * 3.0)) * smoothstep(0.35, 0.0, abs(rise - tide - 0.55));
+        sand = mix(sand, vec3(0.05, 0.04, 0.02), weed * 0.6 * near);
+      }
+      color = mix(color, sand, beach);
 
       float sunlight = max(dot(normal, sunOnPlanet), 0.0);
       color *= sunlight * vec3(1.75, 1.62, 1.42) + vec3(0.26, 0.34, 0.46);
@@ -193,10 +279,13 @@ ${seaShading}
       float height = terrain(p);
       vec3 color;
 
-      if (height <= waterLevel) {
+      // triangles along the shore rise out of the water before the exact height does
+      bool shore = closeUp > 0.99 && vSea.y + dot(vSea.xz, vSea.xz) * ${(SEA_UNIT / 2).toFixed(5)} > 0.03;
+
+      if (height <= waterLevel && !shore) {
         if (${patchHidesPlanet}) discard;
         color = oceanFromSpace(p, height);
-        if (scrollPos > 0.3) color = mix(color, closeSea(vSea), easeInExpo(scrollPos));
+        if (scrollPos > 0.3) color = mix(color, closeSea(vSea, (waterLevel - height) * planetAmplitude * TO_BOATS), easeInExpo(scrollPos));
       } else {
         color = land(p, height);
       }
@@ -280,159 +369,119 @@ export const fragmentAtmosphereShader = `
   }
 `;
 
-// GPU-based point generation system. I generated this with AI.
-export class NoisePointGenerator {
-    private renderTarget: THREE.WebGLRenderTarget;
-    private camera: THREE.OrthographicCamera;
-    private scene: THREE.Scene;
-    private pointsMaterial: THREE.ShaderMaterial;
-    private pointsMesh: THREE.Mesh;
-    private renderer: THREE.WebGLRenderer;
-    private resolution = 128; // Texture resolution
-    private pixelBuffer: Uint8Array;
-    private random: SeededRandom;
+const MAP_WIDTH = 1024;
+const MAP_HEIGHT = 512;
+// the shading adds finer octaves that can move the shore this much
+const SHORE = 0.008;
+// room for the camera to circle a boat
+const SEA_ROOM = 0.01;
 
-    constructor(renderer: THREE.WebGLRenderer) {
-        this.renderer = renderer;
-        this.pixelBuffer = new Uint8Array(4 * this.resolution * this.resolution);
-        this.random = new SeededRandom(12345);
+/** Heights read back from the same noise the planet is drawn with. */
+export class TerrainMap {
+    private readonly pixels = new Uint8Array(4 * MAP_WIDTH * MAP_HEIGHT);
 
-        // Create render target
-        this.renderTarget = new THREE.WebGLRenderTarget(
-            this.resolution,
-            this.resolution,
-            {
-                format: THREE.RGBAFormat,
-                type: THREE.UnsignedByteType,
-            },
-        );
-
-        // Orthographic camera for rendering to texture
-        this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-
-        // Scene for rendering
-        this.scene = new THREE.Scene();
-
-        // Create a shader material that generates points based on the exact same noise function
-        this.pointsMaterial = new THREE.ShaderMaterial({
-            uniforms: {
-                waterLevel: { value: 0.5 },
-                planetAmplitude: { value: 0.5 },
-            },
+    constructor(renderer: THREE.WebGLRenderer, private readonly waterLevel: number, private readonly amplitude: number) {
+        const target = new THREE.WebGLRenderTarget(MAP_WIDTH, MAP_HEIGHT, { depthBuffer: false });
+        const material = new THREE.ShaderMaterial({
             vertexShader: `
         varying vec2 vUv;
         void main() {
           vUv = uv;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          gl_Position = vec4(position.xy, 0.0, 1.0);
         }
       `,
             fragmentShader: `
         varying vec2 vUv;
-        uniform float waterLevel;
-        uniform float planetAmplitude;
-
         ${perlin}
 
-        vec3 spherePoint(vec2 uv) {
-          // Convert UV to spherical coordinates
-          float phi = uv.x * 2.0 * 3.14159265359;
-          float theta = uv.y * 3.14159265359;
-
-          // Convert to Cartesian coordinates on unit sphere
-          return vec3(
-            sin(theta) * cos(phi),
-            sin(theta) * sin(phi),
-            cos(theta)
-          );
-        }
-
         void main() {
-          // Convert UV to point on sphere
-          vec3 point = spherePoint(vUv);
-
-          // Calculate noise using the exact same fbm function
-          float noiseValue = max(waterLevel, fbm(normalize(point)));
-
-          // Output if this is water (below water level) or not
-          float isWater = noiseValue <= waterLevel ? 1.0 : 0.0;
-
-          // Store result (red channel indicates water point)
-          gl_FragColor = vec4(isWater, 0.0, 0.0, 1.0);
+          float phi = vUv.x * 2.0 * 3.14159265359;
+          float theta = vUv.y * 3.14159265359;
+          float height = fbm(vec3(sin(theta) * cos(phi), sin(theta) * sin(phi), cos(theta))) * 255.0;
+          gl_FragColor = vec4(floor(height) / 255.0, fract(height), 0.0, 1.0);
         }
       `,
         });
+        const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
+        quad.frustumCulled = false;
 
-        // Create a quad to render our shader
-        const geometry = new THREE.PlaneGeometry(2, 2);
-        this.pointsMesh = new THREE.Mesh(geometry, this.pointsMaterial);
-        this.scene.add(this.pointsMesh);
+        const previous = renderer.getRenderTarget();
+        renderer.setRenderTarget(target);
+        renderer.render(new THREE.Scene().add(quad), new THREE.Camera());
+        renderer.readRenderTargetPixels(target, 0, 0, MAP_WIDTH, MAP_HEIGHT, this.pixels);
+        renderer.setRenderTarget(previous);
+        target.dispose();
+        material.dispose();
+        quad.geometry.dispose();
     }
 
-    setSeed(seed: number): void {
-        this.random = new SeededRandom(seed);
+    private noiseAt(point: THREE.Vector3): number {
+        const x = ((Math.atan2(point.y, point.x) / (2 * Math.PI) + 1) % 1) * MAP_WIDTH - 0.5;
+        const y = (Math.acos(THREE.MathUtils.clamp(point.z / point.length(), -1, 1)) / Math.PI) * MAP_HEIGHT - 0.5;
+        const [left, top] = [Math.floor(x), Math.floor(y)];
+        const texel = (dx: number, dy: number) => {
+            const row = THREE.MathUtils.clamp(top + dy, 0, MAP_HEIGHT - 1);
+            const index = (row * MAP_WIDTH + ((left + dx + MAP_WIDTH) % MAP_WIDTH)) * 4;
+            return (this.pixels[index] + this.pixels[index + 1] / 255) / 255;
+        };
+        const { lerp } = THREE.MathUtils;
+        return lerp(lerp(texel(0, 0), texel(1, 0), x - left), lerp(texel(0, 1), texel(1, 1), x - left), y - top);
     }
 
-    // Generate points on GPU and return water points
-    generatePoints(
-        waterLevel: number,
-        planetAmplitude: number,
-        numPoints: number,
-    ): THREE.Vector3[] {
-        // Update shader uniforms
-        this.pointsMaterial.uniforms.waterLevel.value = waterLevel;
-        this.pointsMaterial.uniforms.planetAmplitude.value = planetAmplitude;
+    /** Height of the land above the sea, 0 on water. The planet's radius is 1. */
+    landHeight(point: THREE.Vector3): number {
+        return Math.max(0, this.noiseAt(point) - this.waterLevel) * this.amplitude;
+    }
 
-        // Render to texture
-        const currentRenderTarget = this.renderer.getRenderTarget();
-        this.renderer.setRenderTarget(this.renderTarget);
-        this.renderer.render(this.scene, this.camera);
+    /** The highest the land could be here once the finer octaves are added. */
+    landCeiling(point: THREE.Vector3): number {
+        return Math.max(0, this.noiseAt(point) - this.waterLevel + SHORE) * this.amplitude;
+    }
 
-        // Read pixel data from GPU
-        this.renderer.readRenderTargetPixels(
-            this.renderTarget,
-            0,
-            0,
-            this.resolution,
-            this.resolution,
-            this.pixelBuffer,
+    private openWater(point: THREE.Vector3): boolean {
+        if (this.landCeiling(point) > 0) return false;
+        const side = new THREE.Vector3(0, 1, 0).cross(point).normalize();
+        return Array.from({ length: 8 }, (_, i) => (i / 4) * Math.PI).every(
+            (angle) =>
+                this.landCeiling(side.clone().applyAxisAngle(point, angle).multiplyScalar(SEA_ROOM).add(point)) === 0,
         );
+    }
 
-        // Restore the original render target
-        this.renderer.setRenderTarget(currentRenderTarget);
+    /** Random spots on open water, kept apart while there is room. */
+    waterPoints(count: number, spacing: number): THREE.Vector3[] {
+        const random = new SeededRandom(12345);
+        const points: THREE.Vector3[] = [];
+        const cells = new Map<number, THREE.Vector3[]>();
+        const cell = (n: number) => Math.floor((n + 1) / spacing) + 1;
+        const key = (x: number, y: number, z: number) => (x * 4096 + y) * 4096 + z;
+        let crowdedTries = count * 6;
 
-        // Generate points from the texture data
-        const waterPoints: THREE.Vector3[] = [];
+        const crowded = (point: THREE.Vector3) => {
+            for (let dx = -1; dx <= 1; dx++)
+                for (let dy = -1; dy <= 1; dy++)
+                    for (let dz = -1; dz <= 1; dz++) {
+                        const neighbours = cells.get(key(cell(point.x) + dx, cell(point.y) + dy, cell(point.z) + dz));
+                        if (neighbours?.some((other) => other.distanceToSquared(point) < spacing * spacing)) return true;
+                    }
+            return false;
+        };
 
-        while (waterPoints.length < numPoints) {
-            // Generate random spherical coordinates
-            const phi = this.random.next() * Math.PI * 2;
-            const theta = Math.acos(2 * this.random.next() - 1);
-
-            // Convert to 3D point on unit sphere
-            const point = new THREE.Vector3(
-                Math.sin(theta) * Math.cos(phi),
-                Math.sin(theta) * Math.sin(phi),
-                Math.cos(theta),
+        while (points.length < count) {
+            const point = new THREE.Vector3().setFromSphericalCoords(
+                1,
+                Math.acos(2 * random.next() - 1),
+                random.next() * Math.PI * 2,
             );
-
-            // Convert to UV coordinates
-            const u = phi / (Math.PI * 2);
-            const v = theta / Math.PI;
-
-            // Sample texture at this point
-            const x = Math.floor(u * this.resolution);
-            const y = Math.floor(v * this.resolution);
-            const index = (y * this.resolution + x) * 4;
-
-            // If red channel > 0, this is a water point
-            if (this.pixelBuffer[index] > 0) {
-                waterPoints.push(point);
+            if (!this.openWater(point)) continue;
+            if (crowdedTries > 0 && crowded(point)) {
+                crowdedTries--;
+                continue;
             }
-
-            // if (waterPoints.length >= numPoints / 10) break; // Limit to roughly 10% of points
+            points.push(point);
+            const home = key(cell(point.x), cell(point.y), cell(point.z));
+            cells.set(home, [...(cells.get(home) ?? []), point]);
         }
-
-        return waterPoints;
+        return points;
     }
 }
 

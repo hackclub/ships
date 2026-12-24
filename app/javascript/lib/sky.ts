@@ -8,7 +8,6 @@ export const skyUniforms = {
     skyMap: { value: null as THREE.Texture | null },
     softSkyMap: { value: null as THREE.Texture | null },
     skyReady: { value: 0 },
-    skyFromSea: { value: new THREE.Matrix3() },
 };
 
 const PI = "3.14159265359";
@@ -23,12 +22,11 @@ const skyUv = `
 export const skyReflection = `
   uniform sampler2D softSkyMap;
   uniform float skyReady;
-  uniform mat3 skyFromSea;
   ${skyUv}
 
   vec3 sky(vec3 direction) {
     vec3 plain = mix(vec3(0.55, 0.90, 1.28), vec3(0.036, 0.123, 0.476), pow(clamp(direction.y, 0.0, 1.0), 0.55));
-    return mix(plain, textureLod(softSkyMap, skyUv(normalize(skyFromSea * direction)), 0.0).rgb, skyReady);
+    return mix(plain, textureLod(softSkyMap, skyUv(normalize(direction)), 0.0).rgb, skyReady);
   }
 `;
 
@@ -97,7 +95,8 @@ const bakeFragment = (noise: string, isMobile: boolean) => `
     float brightness = dot(color, vec3(0.3, 0.5, 0.2));
     color = mix(color, brightness * vec3(0.80, 1.02, 1.28), 0.85 * horizon);
     color = max(mix(vec3(dot(color, vec3(0.3, 0.5, 0.2))), color, 1.25), 0.0);
-    return color + vec3(1.0, 0.9, 0.75) * 40.0 * smoothstep(0.99985, 0.99993, mu);
+    float glow = 30.0 * smoothstep(0.9997, 0.99996, mu) + 1.6 * pow(max(mu, 0.0), 900.0) + 0.3 * pow(max(mu, 0.0), 90.0);
+    return color + vec3(1.0, 0.9, 0.75) * glow;
   }
 
   float cloudDensity(vec3 p, bool detailed) {
@@ -270,15 +269,14 @@ export class Sky {
         this.bake.uniforms.seed.value.set(Math.random() * 400, Math.random() * 40, Math.random() * 400);
     }
 
-    /** view turns the sky's own axes (y up, -z ahead) into world axes. */
-    update(view: THREE.Quaternion, sea: THREE.Quaternion, zoom: number) {
+    /** frame turns the sky's own axes (y up, -z ahead) into world axes. */
+    update(frame: THREE.Quaternion, zoom: number) {
         if (this.strip < BAKE_FRAMES) this.bakeStrip();
         else skyUniforms.skyReady.value = Math.min(1, skyUniforms.skyReady.value + 0.06);
 
-        const inverse = view.clone().invert();
-        const matrix = new THREE.Matrix4();
-        this.domeUniforms.skyFromWorld.value.setFromMatrix4(matrix.makeRotationFromQuaternion(inverse));
-        skyUniforms.skyFromSea.value.setFromMatrix4(matrix.makeRotationFromQuaternion(inverse.multiply(sea)));
+        this.domeUniforms.skyFromWorld.value.setFromMatrix4(
+            new THREE.Matrix4().makeRotationFromQuaternion(frame.clone().invert()),
+        );
         this.domeUniforms.opacity.value = THREE.MathUtils.smoothstep(zoom, 0.6, 0.98) * skyUniforms.skyReady.value;
         this.dome.visible = this.domeUniforms.opacity.value > 0;
     }

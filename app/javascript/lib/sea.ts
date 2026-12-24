@@ -3,7 +3,8 @@ import { skyReflection, skyUniforms } from "./sky";
 
 // 1 unit is 1 unit of the boat model when fully zoomed in, about 2.5 per boat length
 export const SEA_UNIT = 0.002;
-const PATCH_RADIUS = 22;
+export const PATCH_RADIUS = 22;
+export const HULLS = 12;
 const SWELL_WAVES = 6;
 const WAVE_COUNT = 17;
 
@@ -42,7 +43,10 @@ const waveGlsl = (list: Wave[], filtered: boolean) =>
 const MEAN_HEIGHT = 0.466;
 const swellMean = waves.slice(0, SWELL_WAVES).reduce((sum, wave) => sum + wave.amplitude * MEAN_HEIGHT, 0);
 
-/** Same swell as the shader, so the boat rides the waves that are drawn under it. */
+const FADE = [PATCH_RADIUS * 0.5, PATCH_RADIUS * 0.9];
+export const swellFade = (radius: number) => 1 - THREE.MathUtils.smoothstep(radius, FADE[0], FADE[1]);
+
+/** Same swell as the shader, so boats ride the waves that are drawn under them. */
 export function swellHeight(x: number, z: number, seconds: number): number {
     return waves.slice(0, SWELL_WAVES).reduce((sum, wave) => {
         const angle = wave.frequency * (x * wave.x + z * wave.z) + wave.speed * seconds + wave.phase;
@@ -54,21 +58,26 @@ export const seaUniforms = {
     ...skyUniforms,
     seconds: { value: 0 },
     closeUp: { value: 0 },
-    hasBoat: { value: 0 },
+    hullCount: { value: 0 },
+    hulls: { value: Array.from({ length: HULLS }, () => new THREE.Vector4()) },
+    hullColors: { value: Array.from({ length: HULLS }, () => new THREE.Color()) },
+    seaDrift: { value: new THREE.Vector2() },
+    seaFromWorld: { value: new THREE.Matrix4() },
     seaFromPlanet: { value: new THREE.Matrix4() },
     seaCamera: { value: new THREE.Vector3() },
     seaSun: { value: new THREE.Vector3(0, 1, 0) },
-    hullColor: { value: new THREE.Color() },
 };
 
 // expects the noise functions from gpu.ts
 export const seaShading = `
   uniform float seconds;
   uniform float closeUp;
-  uniform float hasBoat;
+  uniform int hullCount;
+  uniform vec4 hulls[${HULLS}];
+  uniform vec3 hullColors[${HULLS}];
+  uniform vec2 seaDrift;
   uniform vec3 seaCamera;
   uniform vec3 seaSun;
-  uniform vec3 hullColor;
   varying vec3 vSea;
   ${skyReflection}
   const vec3 SUN = vec3(1.0, 0.86, 0.66);
@@ -79,6 +88,24 @@ export const seaShading = `
     float a, e;
     ${waveGlsl(waves, true)}
     return sea;
+  }
+
+  int nearestHull(vec2 q) {
+    int nearest = 0;
+    float closest = 1e9;
+    for (int i = 0; i < hullCount; i++) {
+      vec2 d = q - hulls[i].xy;
+      if (dot(d, d) < closest) {
+        closest = dot(d, d);
+        nearest = i;
+      }
+    }
+    return nearest;
+  }
+
+  // sea axes to a boat's own, where x points to the bow
+  vec2 alongHull(vec2 d, vec4 hull) {
+    return vec2(dot(d, hull.zw), hull.z * d.y - hull.w * d.x);
   }
 
   // distance to the hull where it meets the water
@@ -97,9 +124,10 @@ export const seaShading = `
     return near < far && far > 0.0 ? near : -1.0;
   }
 
-  vec3 reflectedScene(vec3 origin, vec3 direction) {
+  vec3 reflectedScene(vec3 origin, vec3 direction, vec4 hull, vec3 hullColor) {
     vec3 color = sky(direction);
-    if (hasBoat < 0.5 || dot(origin.xz, origin.xz) > 60.0) return color;
+    if (hullCount == 0 || dot(origin.xz, origin.xz) > 60.0) return color;
+    direction.xz = alongHull(direction.xz, hull);
 
     vec3 boat = vec3(0.0);
     float hits = 0.0;
@@ -117,22 +145,38 @@ export const seaShading = `
     return mix(color, boat / max(hits, 1.0), hits / 6.0);
   }
 
-  float boatShadow(vec3 point) {
-    if (hasBoat < 0.5) return 1.0;
+  float boatShadow(vec2 point, vec4 hull) {
+    if (hullCount == 0) return 1.0;
+    vec2 sunward = alongHull(seaSun.xz, hull) / max(seaSun.y, 0.2);
     float shade = 0.0;
     for (int i = 0; i < 4; i++) {
       float height = 0.1 + float(i) * 0.42;
-      vec2 q = point.xz + seaSun.xz / max(seaSun.y, 0.2) * height;
+      vec2 q = point + sunward * height;
       float d = i < 2 ? hullDistance(q) : max(abs(q.x - 0.1) - 0.42, abs(q.y) - 0.35);
       shade = max(shade, 1.0 - smoothstep(-0.12, 0.1 + height * 0.1, d));
     }
     return 1.0 - 0.75 * shade;
   }
 
-  vec3 closeSea(vec3 point) {
+  // lines of surf that roll in and break up, by depth in boat units
+  float surf(vec2 water, float depth, float pixel) {
+    float ragged = noise(water * 0.35) * 0.55 + noise(water * 1.4 + 9.0) * 0.3;
+    float lines = fract(depth * 0.2 + ragged * 0.9 + seconds * 0.11);
+    float crest = smoothstep(0.55, 0.93, lines) * (1.0 - smoothstep(0.93, 1.0, lines));
+    float lace = mix(smoothstep(0.28, 0.7, noise(water * 4.0 + seconds * 0.2) * 0.6 + noise(water * 11.0) * 0.4), 0.5, smoothstep(0.1, 0.5, pixel));
+    float rolling = crest * lace * (1.0 - smoothstep(4.0, 11.0, depth + ragged * 2.0));
+    float edge = (1.0 - smoothstep(0.2, 1.7, depth + (ragged - 0.4) * 1.6 + sin(seconds * 0.7 + ragged * 9.0) * 0.12)) * mix(lace, 1.0, 0.45);
+    return max(rolling, edge) * smoothstep(-0.6, 0.0, depth);
+  }
+
+  vec3 closeSea(vec3 point, float depth) {
     vec2 q = point.xz;
     float pixel = length(fwidth(q)) * 0.7;
-    vec3 surface = seaSurface(q, pixel);
+    vec2 water = q + seaDrift;
+    vec3 surface = seaSurface(water, pixel);
+    int nearest = nearestHull(q);
+    vec4 hull = hulls[nearest];
+    vec3 fromHull = vec3(alongHull(q - hull.xy, hull), point.y + dot(hull.xy, hull.xy) * ${glsl(SEA_UNIT / 2)}).xzy;
     float crest = surface.z / ${glsl(waves.reduce((sum, wave) => sum + wave.amplitude, 0))};
 
     vec3 view = seaCamera - point;
@@ -141,7 +185,7 @@ export const seaShading = `
     vec3 normal = normalize(vec3(-surface.x, 1.0, -surface.y));
     float facing = max(dot(normal, view), 0.0);
     float fresnel = 0.02 + 0.98 * pow(1.0 - facing, 5.0) / (1.0 + pixel * 2.0);
-    float shadow = boatShadow(point);
+    float shadow = boatShadow(fromHull.xz, hull);
 
     vec3 bounce = reflect(-view, normal);
     bounce.y = abs(bounce.y);
@@ -149,19 +193,23 @@ export const seaShading = `
     float backlit = pow(max(dot(-view.xz, seaSun.xz), 0.0), 2.0);
     vec3 body = mix(vec3(0.003, 0.028, 0.055), vec3(0.008, 0.105, 0.125), smoothstep(0.2, 0.85, crest));
     body += vec3(0.0, 0.10, 0.085) * smoothstep(0.45, 0.95, crest) * (0.35 + backlit);
+    vec3 seabed = vec3(0.36, 0.33, 0.22) * (0.75 + 0.5 * noise(water * 0.8));
+    float clear = exp(-max(depth, 0.0) * 0.17);
+    body = mix(body, mix(vec3(0.02, 0.26, 0.27), seabed, clear * clear * clear), clear * 0.9);
     body *= mix(0.45, 1.0, shadow);
 
-    vec3 color = mix(body, reflectedScene(point, normalize(bounce)), fresnel);
+    vec3 color = mix(body, reflectedScene(fromHull, normalize(bounce), hull, hullColors[nearest]), fresnel);
 
     float glint = max(dot(normalize(bounce), seaSun), 0.0);
     color += SUN * (pow(glint, 420.0) * 9.0 + pow(glint, 40.0) * 0.22) * shadow;
 
-    float bubbles = noise(q * 9.0 + seconds * 0.25) * 0.6 + noise(q * 23.0 - seconds * 0.4) * 0.4;
+    float bubbles = noise(water * 9.0 + seconds * 0.25) * 0.6 + noise(water * 23.0 - seconds * 0.4) * 0.4;
     float foam = smoothstep(0.74, 0.95, crest + (bubbles - 0.5) * 0.3) * smoothstep(0.35, 0.7, bubbles) * 0.55;
-    if (hasBoat > 0.5) {
-      float edge = hullDistance(q) + (noise(q * 5.0 + seconds * 0.5) - 0.5) * 0.14;
+    if (hullCount > 0) {
+      float edge = hullDistance(fromHull.xz) + (noise(water * 5.0 + seconds * 0.5) - 0.5) * 0.14;
       foam = max(foam, (1.0 - smoothstep(0.0, 0.16, edge)) * smoothstep(0.25, 0.6, bubbles) * 0.8);
     }
+    foam = max(foam, surf(water, depth, pixel) * 0.9);
     color = mix(color, vec3(0.78, 0.85, 0.87) * mix(0.4, 1.0, shadow), foam);
 
     color = mix(color, sky(normalize(vec3(-view.x, 0.015, -view.z))), 0.7 * smoothstep(8.0, 46.0, range));
@@ -171,14 +219,13 @@ export const seaShading = `
 
 export const patchHidesPlanet = `length(vSea.xz) < ${glsl(PATCH_RADIUS - 2)} && closeUp > 0.99`;
 
-export function buildSeaPatch(noise: string, isMobile: boolean): THREE.Mesh {
-    const rings = isMobile ? 90 : 160;
-    const segments = isMobile ? 128 : 224;
+/** A flat disc whose rings are closer together near the middle. */
+export function polarGrid(size: number, rings: number, segments: number, crowding: number): THREE.BufferGeometry {
     const positions: number[] = [];
     const indices: number[] = [];
 
     for (let ring = 0; ring <= rings; ring++) {
-        const radius = PATCH_RADIUS * (ring / rings) ** 1.6;
+        const radius = size * (ring / rings) ** crowding;
         for (let segment = 0; segment <= segments; segment++) {
             const angle = (segment / segments) * Math.PI * 2;
             positions.push(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
@@ -192,39 +239,55 @@ export function buildSeaPatch(noise: string, isMobile: boolean): THREE.Mesh {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
     geometry.setIndex(indices);
+    return geometry;
+}
+
+/** land holds the noise and terrain functions, so the sea knows how deep it is. */
+export function buildSeaPatch(noise: string, land: string, planet: Record<string, THREE.IUniform>, isMobile: boolean): THREE.Mesh {
+    const geometry = polarGrid(PATCH_RADIUS, isMobile ? 90 : 160, isMobile ? 128 : 224, 1.6);
 
     const material = new THREE.ShaderMaterial({
-        uniforms: seaUniforms,
+        uniforms: { ...seaUniforms, waterLevel: planet.waterLevel, planetAmplitude: planet.planetAmplitude, planetFromSea: planet.planetFromSea },
         vertexShader: `
+      ${land}
+      uniform float waterLevel;
+      uniform float planetAmplitude;
+      uniform mat3 planetFromSea;
+      varying float vDepth;
       uniform float seconds;
       uniform float closeUp;
+      uniform vec2 seaDrift;
       varying vec3 vSea;
 
       void main() {
-        vec2 q = position.xz;
+        vec2 q = position.xz + seaDrift;
         vec3 sea = vec3(0.0);
         float a, e;
         ${waveGlsl(waves.slice(0, SWELL_WAVES), false)}
-        float radius = length(q);
-        float fade = 1.0 - smoothstep(${glsl(PATCH_RADIUS * 0.5)}, ${glsl(PATCH_RADIUS * 0.9)}, radius);
+        float radius = length(position.xz);
+        float fade = 1.0 - smoothstep(${glsl(FADE[0])}, ${glsl(FADE[1])}, radius);
+        vec3 spot = normalize(planetFromSea * vec3(position.x, ${glsl(1 / SEA_UNIT)}, position.z));
+        vDepth = (waterLevel - terrain(spot)) * planetAmplitude * ${glsl(1 / SEA_UNIT)};
+        fade *= mix(0.3, 1.0, smoothstep(0.0, 5.0, vDepth));
         float curve = radius * radius * ${glsl(SEA_UNIT / 2)};
-        vSea = vec3(q.x, (sea.z - ${glsl(swellMean)}) * fade * closeUp - curve, q.y);
+        vSea = vec3(position.x, (sea.z - ${glsl(swellMean)}) * fade * closeUp - curve, position.z);
         gl_Position = projectionMatrix * modelViewMatrix * vec4(vSea, 1.0);
       }
     `,
         fragmentShader: `
       ${noise}
       ${seaShading}
+      varying float vDepth;
 
       void main() {
-        if (hasBoat > 0.5 && hullDistance(vSea.xz) < -0.1) discard;
-        gl_FragColor = vec4(closeSea(vSea), 1.0);
+        vec4 hull = hulls[nearestHull(vSea.xz)];
+        if (hullCount > 0 && hullDistance(alongHull(vSea.xz - hull.xy, hull)) < -0.1) discard;
+        gl_FragColor = vec4(closeSea(vSea, vDepth), 1.0);
       }
     `,
     });
 
     const patch = new THREE.Mesh(geometry, material);
-    patch.scale.setScalar(SEA_UNIT);
     patch.frustumCulled = false;
     patch.visible = false;
     patch.raycast = () => {};

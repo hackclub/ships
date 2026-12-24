@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { seaUniforms } from "./sea";
+import { skyReflection } from "./sky";
 
 export const BOAT_SCALE = 0.01;
 const DRAFT = 0.2;
@@ -13,14 +14,24 @@ export function boatMaterial(noise: string): THREE.MeshStandardMaterial {
     const material = new THREE.MeshStandardMaterial({ roughness: 0.6 });
 
     material.onBeforeCompile = (shader) => {
-        shader.uniforms.closeUp = seaUniforms.closeUp;
+        const { closeUp, seaCamera, seaFromWorld, softSkyMap, skyReady } = seaUniforms;
+        Object.assign(shader.uniforms, { closeUp, seaCamera, seaFromWorld, softSkyMap, skyReady });
         shader.vertexShader = shader.vertexShader
-            .replace("#include <common>", "#include <common>\nvarying vec3 vBoat;\nvarying vec3 vBoatNormal;")
+            .replace("#include <common>", "#include <common>\nvarying vec3 vBoat;\nvarying vec3 vBoatNormal;\nvarying vec3 vSea;\nuniform mat4 seaFromWorld;")
             .replace(
                 "#include <begin_vertex>",
                 `#include <begin_vertex>
         vBoat = position / ${BOAT_SCALE.toFixed(4)} + vec3(0.0, ${DRAFT.toFixed(4)}, 0.0);
         vBoatNormal = normal;`,
+            )
+            .replace(
+                "#include <project_vertex>",
+                `#include <project_vertex>
+        vec4 seaPoint = vec4(transformed, 1.0);
+        #ifdef USE_INSTANCING
+          seaPoint = instanceMatrix * seaPoint;
+        #endif
+        vSea = (seaFromWorld * modelMatrix * seaPoint).xyz;`,
             );
 
         shader.fragmentShader = shader.fragmentShader
@@ -28,6 +39,9 @@ export function boatMaterial(noise: string): THREE.MeshStandardMaterial {
                 "#include <common>",
                 `#include <common>
         ${noise}
+        ${skyReflection}
+        varying vec3 vSea;
+        uniform vec3 seaCamera;
         varying vec3 vBoat;
         varying vec3 vBoatNormal;
         uniform float closeUp;
@@ -73,7 +87,15 @@ export function boatMaterial(noise: string): THREE.MeshStandardMaterial {
         vec3 paint = paintBoat(diffuseColor.rgb, vBoat, normalize(vBoatNormal));
         diffuseColor.rgb = mix(mix(paint, diffuseColor.rgb * 1.3, 0.75), paint, closeUp);`,
             )
-            .replace("#include <roughnessmap_fragment>", "float roughnessFactor = boatRoughness;");
+            .replace("#include <roughnessmap_fragment>", "float roughnessFactor = boatRoughness;")
+            .replace(
+                "#include <colorspace_fragment>",
+                `#include <colorspace_fragment>
+        vec3 away = vSea - seaCamera;
+        float range = length(away);
+        vec3 haze = pow(1.0 - exp(-sky(normalize(vec3(away.x, 0.015 * range, away.z))) * 1.35), vec3(1.0 / 2.2));
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, haze, closeUp * 0.6 * smoothstep(8.0, 60.0, range));`,
+            );
     };
 
     return material;
