@@ -105,7 +105,7 @@ export function boatMaterial(noise: string, onGlobe = false): THREE.MeshStandard
         vec3 away = vSea - seaCamera;
         float range = length(away);
         vec3 haze = pow(1.0 - exp(-sky(normalize(vec3(away.x, 0.015 * range, away.z))) * 1.35), vec3(1.0 / 2.2));
-        gl_FragColor.rgb = mix(gl_FragColor.rgb, haze, closeUp * 0.6 * smoothstep(8.0, 60.0, range));
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, haze, closeUp * 0.6 * smoothstep(8.0, 60.0, range) * (1.0 - smoothstep(0.3, 0.7, -away.y / range)));
         }`,
             );
     };

@@ -22,19 +22,26 @@
 
 #random-ship {
   position: absolute;
+  right: clamp(1rem, 4vw, 3rem);
   bottom: 1.5rem;
-  left: clamp(1rem, 4vw, 3rem);
   z-index: 10;
   display: grid;
   place-items: center;
   width: 2.75rem;
   height: 2.75rem;
   padding: 0;
-  background: var(--deep);
+  border: 0;
+  background: none;
+  color: var(--text);
+  cursor: pointer;
 }
 
-#random-ship[hidden],
-#details:not(:empty) + #random-ship {
+#random-ship svg {
+  overflow: visible;
+  filter: drop-shadow(0 1px 3px rgb(0 0 34 / 0.6));
+}
+
+#random-ship[hidden] {
   display: none;
 }
 
@@ -80,8 +87,8 @@
   }
 
   #details {
-    bottom: 1rem;
-    max-height: 45dvh;
+    bottom: 4.5rem;
+    max-height: 42dvh;
   }
 
   #details img {

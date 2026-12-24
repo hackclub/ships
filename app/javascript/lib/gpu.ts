@@ -352,7 +352,7 @@ ${seaShading}
 
       vec3 away = vSea - seaCamera;
       float range = length(away);
-      color = mix(color, sky(normalize(vec3(away.x, 0.015 * range, away.z))), closeUp * 0.6 * smoothstep(12.0, 90.0, range));
+      color = mix(color, sky(normalize(vec3(away.x, 0.015 * range, away.z))), closeUp * 0.6 * smoothstep(12.0, 90.0, range) * (1.0 - smoothstep(0.3, 0.7, -away.y / range)));
       return pow(1.0 - exp(-color * 1.5), vec3(1.0 / 2.2));
   }
 

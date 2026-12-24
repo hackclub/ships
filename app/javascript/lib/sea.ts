@@ -215,7 +215,7 @@ export const seaShading = `
     if (depth < 12.0) foam = max(foam, surf(water, depth, pixel) * 0.9);
     color = mix(color, vec3(0.78, 0.85, 0.87) * mix(0.4, 1.0, shadow), foam);
 
-    color = mix(color, sky(normalize(vec3(-view.x, 0.015, -view.z))), 0.7 * smoothstep(8.0, 46.0, range));
+    color = mix(color, sky(normalize(vec3(-view.x, 0.015, -view.z))), 0.7 * smoothstep(8.0, 46.0, range) * (1.0 - smoothstep(0.3, 0.7, view.y)));
     return pow(1.0 - exp(-color * 1.35), vec3(1.0 / 2.2));
   }
 `;

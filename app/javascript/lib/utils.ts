@@ -22,34 +22,6 @@ export function randomSpherePoint(
     return new THREE.Vector3(x, y, z);
 }
 
-export class PickHelper {
-    raycaster: THREE.Raycaster;
-    pickedObject?: THREE.Object3D;
-
-    constructor() {
-        this.raycaster = new THREE.Raycaster();
-        this.pickedObject = undefined;
-        // this.pickedObjectSavedColor = 0;
-    }
-    pick(
-        normalizedPosition: THREE.Vector2,
-        object: THREE.Object3D,
-        camera: THREE.Camera,
-    ) {
-        // restore the color if there is a picked object
-        if (this.pickedObject) {
-            // this.pickedObject.material.emissive.setHex(this.pickedObjectSavedColor);
-            this.pickedObject = undefined;
-        }
-
-        // cast a ray through the frustum
-        this.raycaster.setFromCamera(normalizedPosition, camera);
-        // get the list of objects the ray intersected
-        const intersectedObjects = this.raycaster.intersectObject(object, false);
-        return intersectedObjects;
-    }
-}
-
 //#region oklab interpolation. Generated with AI.
 function hexToRgb(hex: number): [number, number, number] {
     const r = ((hex >> 16) & 255) / 255;

@@ -40,34 +40,46 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 });
 
-const ZOOM_TIME = 1_500;
 const TAP_SLOP = 8;
+/** Zoomed in further than this, dragging looks around instead of moving the globe. */
+const CLOSE = 0.85;
 const PANELS = "#details, #random-ship, .topbar, .notice";
 const onPanel = (e: Event) => (e.target as HTMLElement).closest?.(PANELS);
 
 const helm = new Helm();
-let zoom: { from: number; to: number; start: DOMHighResTimeStamp } | null = null;
 let scrollPos = 0;
 
-function zoomTo(to: number) {
-    zoom = { from: scrollPos, to, start: performance.now() };
-}
-
-window.addEventListener("wheel", (e) => {
-    if (zoom || helm.sailing || onPanel(e)) return;
-
-    scrollPos += e.deltaY / 1_000;
-    scrollPos = Math.max(0, Math.min(1, scrollPos));
-});
-
 window.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && scrollPos > 0 && !helm.sailing) zoomTo(0);
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const pushes: Record<string, [number, number]> = {
+        ArrowLeft: [0.8, 0],
+        ArrowRight: [-0.8, 0],
+        ArrowUp: [0, 0.8],
+        ArrowDown: [0, -0.8],
+    };
+    if (e.key === "Escape" && helm.zoom > 0) helm.rise(performance.now());
+    else if (e.key === "+" || e.key === "=") helm.zoomBy(0.08, null);
+    else if (e.key === "-") helm.zoomBy(-0.08, null);
+    else if (pushes[e.key]) helm.fling(...pushes[e.key]);
 });
 
-let clicked = false;
-window.addEventListener("mousedown", (e) => {
-    if (!onPanel(e)) clicked = true;
-});
+/** Flips up and to the left, then rolls back to where it started. */
+function rollDice(dice: SVGElement) {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+    const pose = (x: number, y: number, flip: number, roll: number) =>
+        `perspective(300px) translate(${x}px, ${y}px) rotateX(${flip}deg) rotateZ(${roll}deg)`;
+    dice.getAnimations().forEach((animation) => animation.cancel());
+    dice.animate(
+        [
+            { transform: pose(0, 0, 0, 0), easing: "ease-out" },
+            { transform: pose(-28, -44, 200, -200), offset: 0.3, easing: "ease-in" },
+            { transform: pose(-56, 0, 360, -360), offset: 0.55, easing: "ease-out" },
+            { transform: pose(0, 0, 360, 0) },
+        ],
+        { duration: 1000 },
+    );
+}
 
 function showDetails(ship: any | null) {
     const details = document.getElementById("details")!;
@@ -87,7 +99,7 @@ ${ship.screenshot ? `<img src="/api/v1/screenshots/${encodeURIComponent(ship.id)
 <p>${Utils.escapeHtml(ship.description)}</p>
 <p class="actions">${links.filter(Boolean).join("")}<button type="button" class="button">Back to globe</button></p>
 `;
-    details.querySelector("button")!.addEventListener("click", () => zoomTo(0));
+    details.querySelector("button")!.addEventListener("click", () => helm.rise(performance.now()));
 }
 
 // Cache expiry time in milliseconds (1 hour)
@@ -282,44 +294,38 @@ async function buildScene() {
     scene.add(dot);
     //#endregion
 
-    function getCanvasRelativePosition(event: MouseEvent) {
-        const rect = canvas.getBoundingClientRect();
-        return {
-            x: ((event.clientX - rect.left) * canvas.width) / rect.width,
-            y: ((event.clientY - rect.top) * canvas.height) / rect.height,
-        };
-    }
-
-    const pickPosition = new THREE.Vector2();
-    clearPickPosition();
-
-    function setPickPosition(event: MouseEvent) {
-        const pos = getCanvasRelativePosition(event);
-        pickPosition.x = (pos.x / canvas.width) * 2 - 1;
-        pickPosition.y = (pos.y / canvas.height) * -2 + 1; // note we flip Y
-    }
-
-    function clearPickPosition() {
-        // unlike the mouse which always has a position
-        // if the user stops touching the screen we want
-        // to stop picking. For now we just pick a value
-        // unlikely to pick something
-        pickPosition.x = -100000;
-        pickPosition.y = -100000;
-    }
-
-    window.addEventListener("mousemove", setPickPosition);
-    window.addEventListener("mousedown", setPickPosition);
-    window.addEventListener("mouseout", clearPickPosition);
-    window.addEventListener("mouseleave", clearPickPosition);
-
     const cover = document.getElementById("cover")!;
-    let drag: { id: number; x: number; y: number; moved: boolean } | null = null;
+    cover.style.cursor = "grab";
+    const pointers = new Map<number, { x: number; y: number }>();
+    const drag = { moved: false, speed: new THREE.Vector2(), at: 0 };
+    const pointerRay = new THREE.Raycaster();
+    let destination: number | null = null;
+    let earlyTap: THREE.Vector3 | null = null;
+
+    const onScreen = (x: number, y: number) =>
+        new THREE.Vector2((x / window.innerWidth) * 2 - 1, 1 - (y / window.innerHeight) * 2);
+
+    function groundAt(x: number, y: number): THREE.Vector3 | null {
+        pointerRay.setFromCamera(onScreen(x, y), camera);
+        return pointerRay.ray.intersectSphere(unitSphere, new THREE.Vector3());
+    }
+
+    const shipSpot = (index: number) => planet.localToWorld(fleet.position(index).clone());
+    const shipNear = (point: THREE.Vector3) => fleet.nearest(planet.worldToLocal(point.clone()));
+
+    function zoomAt(amount: number, x: number, y: number) {
+        let anchor = groundAt(x, y);
+        // the last stretch always ends beside a ship
+        if (amount > 0 && helm.zoom > 0.55 && boatsOnGlobe) {
+            const ship = fleet.selected ?? shipNear(anchor ?? helm.position);
+            if (ship !== null) anchor = shipSpot(ship);
+        }
+        helm.zoomBy(amount, anchor);
+    }
 
     function boatUnder(event: PointerEvent) {
-        setPickPosition(event);
         const screen = new THREE.Vector2(window.innerWidth, window.innerHeight);
-        return fleet.pick(pickPosition, camera, screen, behindLand);
+        return fleet.pick(onScreen(event.clientX, event.clientY), camera, screen, behindLand);
     }
 
     function behindLand(index: number) {
@@ -333,75 +339,110 @@ async function buildScene() {
         return false;
     }
 
-    function sailTo(index: number) {
-        scrollPos = 1;
-        zoom = null;
-        const target = planet.localToWorld(fleet.position(index).clone());
-        helm.sailTo(target, performance.now());
-        nextShip = index;
+    function flyToShip(index: number) {
+        destination = index;
+        helm.flyTo(shipSpot(index), performance.now());
     }
 
-    function zoomToRandomShip() {
+    function flyToRandomShip() {
         if (!boatsOnGlobe || fleet.count === 0) return;
 
+        const current = helm.flying ? destination : fleet.selected;
         let index = Math.floor(Math.random() * fleet.count);
-        if (fleet.count > 1 && index === fleet.selected) {
+        if (fleet.count > 1 && index === current) {
             index = (index + 1 + Math.floor(Math.random() * (fleet.count - 1))) % fleet.count;
         }
+        flyToShip(index);
+    }
 
-        if (scrollPos > 0.5) {
-            sailTo(index);
+    function tap(event: PointerEvent) {
+        if (helm.flying) return;
+        if (helm.zoom > CLOSE) {
+            const index = boatUnder(event);
+            if (index !== null) flyToShip(index);
+            return;
+        }
+        const point = groundAt(event.clientX, event.clientY);
+        if (!point) return;
+        if (!boatsOnGlobe) {
+            earlyTap = planet.worldToLocal(point);
+            return;
+        }
+        const index = shipNear(point);
+        if (index !== null) flyToShip(index);
+    }
+
+    randomShipButton?.addEventListener("click", () => {
+        rollDice(randomShipButton.querySelector("svg")!);
+        flyToRandomShip();
+    });
+
+    window.addEventListener(
+        "wheel",
+        (event) => {
+            if (event.ctrlKey) event.preventDefault();
+            // leftover trackpad momentum shouldn't cancel a flight
+            if (helm.flying || onPanel(event)) return;
+            const lines = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : 1;
+            const amount = event.deltaY * lines * (event.ctrlKey ? 0.005 : 0.0008);
+            zoomAt(THREE.MathUtils.clamp(-amount, -0.12, 0.12), event.clientX, event.clientY);
+        },
+        { passive: false },
+    );
+    window.addEventListener("pointerdown", (event) => {
+        if (onPanel(event) || event.button !== 0) return;
+        pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+        if (!helm.flying) helm.fling(0, 0);
+        drag.moved = pointers.size > 1;
+        drag.speed.set(0, 0);
+        drag.at = event.timeStamp;
+    });
+    window.addEventListener("pointermove", (event) => {
+        const last = pointers.get(event.pointerId);
+        if (!last) {
+            if (event.pointerType === "mouse" && !helm.flying) {
+                const boat = helm.zoom > CLOSE && !onPanel(event) && boatUnder(event) !== null;
+                cover.style.cursor = boat ? "pointer" : "grab";
+            }
             return;
         }
 
-        aimed = true;
-        fleet.selected = index;
-        const point = planet.localToWorld(fleet.position(index).clone());
-        helm.place(point, viewer);
-        zoomTo(1);
-    }
+        const next = { x: event.clientX, y: event.clientY };
+        const [dx, dy] = [next.x - last.x, next.y - last.y];
+        if (!drag.moved && Math.hypot(dx, dy) < TAP_SLOP) return;
+        drag.moved = true;
+        pointers.set(event.pointerId, next);
+        cover.style.cursor = "grabbing";
 
-    randomShipButton?.addEventListener("click", zoomToRandomShip);
-
-    window.addEventListener("pointerdown", (event) => {
-        if (onPanel(event) || !event.isPrimary || event.button !== 0 || scrollPos < 0.9 || zoom || helm.sailing) return;
-        drag = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
-    });
-    window.addEventListener("pointermove", (event) => {
-        if (drag?.id === event.pointerId) {
-            const [dx, dy] = [event.clientX - drag.x, event.clientY - drag.y];
-            if (!drag.moved && Math.hypot(dx, dy) < TAP_SLOP) return;
-            helm.look(dx, dy);
-            Object.assign(drag, { x: event.clientX, y: event.clientY, moved: true });
-            cover.style.cursor = "grabbing";
-        } else if (event.pointerType === "mouse") {
-            const close = scrollPos > 0.9 && !onPanel(event) && !helm.sailing;
-            cover.style.cursor = close ? (boatUnder(event) === null ? "grab" : "pointer") : "";
+        const other = [...pointers].find(([id]) => id !== event.pointerId)?.[1];
+        if (other) {
+            const spread = Math.hypot(next.x - other.x, next.y - other.y) / Math.max(Math.hypot(last.x - other.x, last.y - other.y), 1);
+            if (helm.zoom <= CLOSE) helm.pan(dx / 2, dy / 2);
+            zoomAt(Math.log(Math.max(spread, 0.1)) / 4.74, (next.x + other.x) / 2, (next.y + other.y) / 2);
+            return;
         }
+        if (helm.zoom > CLOSE) {
+            helm.look(dx, dy);
+            return;
+        }
+        helm.pan(dx, dy);
+        const elapsed = Math.max(event.timeStamp - drag.at, 1);
+        drag.at = event.timeStamp;
+        drag.speed.lerp(new THREE.Vector2(dx / elapsed, dy / elapsed), 0.4);
     });
     window.addEventListener("pointerup", (event) => {
-        if (drag?.id !== event.pointerId) return;
-        const { moved } = drag;
-        drag = null;
+        if (!pointers.delete(event.pointerId) || pointers.size) return;
         cover.style.cursor = "grab";
-        if (moved) return;
-        const index = boatUnder(event);
-        if (index !== null) sailTo(index);
+        if (!drag.moved) tap(event);
+        else if (helm.zoom <= CLOSE && event.timeStamp - drag.at < 60) helm.fling(drag.speed.x, drag.speed.y);
     });
-    window.addEventListener("pointercancel", () => (drag = null));
-
-    const pickHelper = new Utils.PickHelper();
-
-    function easeInOutCubic(x: number): number {
-        return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
-    }
+    window.addEventListener("pointercancel", (event) => pointers.delete(event.pointerId));
 
     const front = new THREE.Vector3(0, 0, 1);
-    const viewer = new THREE.Vector3(0, 0, 2);
-    let nextShip: number | null = null;
     let shownShip: any | null = null;
 
-    const spaceSun = material.uniforms.sunDirection.value as THREE.Vector3;
+    const { x: sunX, y: sunY, z: sunZ } = material.uniforms.sunDirection.value as THREE.Vector3;
+    const overheadSun = new THREE.Vector3(sunX, sunZ, -sunY);
     function fitWindow() {
         renderer.setSize(window.innerWidth, window.innerHeight);
         aimCamera();
@@ -412,7 +453,7 @@ async function buildScene() {
         const { innerWidth: width, innerHeight: height } = window;
         camera.aspect = width / height;
         // on phones the details panel covers the lower half, so lift the boat above it
-        camera.setViewOffset(width, height, 0, width < 640 ? height * 0.2 * scrollPos : 0, width, height);
+        camera.setViewOffset(width, height, 0, width < 640 ? height * 0.2 * helm.tilt : 0, width, height);
     }
 
     const pace = new Pace(renderer);
@@ -439,6 +480,7 @@ async function buildScene() {
         sphere.visible = !nearLand.visible;
         seaCamera.value.copy(camera.position).applyMatrix4(seaFromWorld.value);
 
+        const spaceSun = material.uniforms.sunDirection.value.copy(overheadSun).applyQuaternion(helm.frame);
         const sunDirection = spaceSun.clone().lerp(closeSun.clone().applyQuaternion(helm.frame), scrollPos).normalize();
         material.uniforms.sunOnPlanet.value.copy(sunDirection).transformDirection(planetFromWorld);
         seaSun.value.copy(sunDirection).transformDirection(seaFromWorld.value);
@@ -453,24 +495,9 @@ async function buildScene() {
 
         if (zoomed !== scrollPos > 0) {
             zoomed = !zoomed;
-            if (!zoomed) sky.renew();
+            if (!zoomed && !helm.flying) sky.renew();
         }
         sky.update(helm.frame, scrollPos);
-    }
-
-    let aimed = false;
-
-    /** Picks the ship to fly to, once the visitor clicks or starts to scroll in. */
-    function aimFromSpace() {
-        aimed = true;
-        const [hit] = pickHelper.pick(pickPosition, sphere, camera);
-        const point = hit?.point ?? front.clone();
-        fleet.selected = fleet.nearest(planet.worldToLocal(point.clone()));
-        if (fleet.selected !== null) point.copy(planet.localToWorld(fleet.position(fleet.selected).clone()));
-        helm.place(point, viewer);
-        if (scrollPos > 0) return;
-        if (hit && fleet.selected !== null) zoomTo(1);
-        else aimed = false;
     }
 
     function moveCamera() {
@@ -478,55 +505,43 @@ async function buildScene() {
         const clearance = 1 + terrain.landCeiling(planet.worldToLocal(eye.clone())) + 0.0011;
         if (eye.length() < clearance) eye.setLength(clearance);
 
-        // an arc around the globe, lifted halfway to clear the mountains
-        const distance = Utils.lerp(viewer.length(), eye.length(), scrollPos) + Math.sin(scrollPos * Math.PI) * 0.4;
-        camera.position
-            .copy(viewer)
-            .normalize()
-            .lerp(eye.normalize(), scrollPos)
-            .setLength(distance);
-        camera.quaternion.identity().slerp(helm.view, scrollPos);
+        camera.position.copy(eye);
+        camera.quaternion.copy(helm.view);
     }
 
     function render(time: number) {
-        renderer.setClearColor(
-            Utils.interpolateOklab(0x000022, 0x3d6db7, scrollPos),
-            1,
-        );
+        if (helm.idle) planet.rotation.y += 0.001;
+        planet.updateMatrixWorld();
+
+        if (earlyTap && boatsOnGlobe) {
+            const index = fleet.nearest(earlyTap);
+            earlyTap = null;
+            if (index !== null) flyToShip(index);
+        }
+        helm.update(performance.now());
+        if (helm.zoom < 0.7) fleet.selected = null;
+        else if (helm.landing) fleet.selected = destination;
+        else if (!helm.flying && helm.zoom > 0.8 && boatsOnGlobe) fleet.selected ??= shipNear(helm.position);
+        scrollPos = helm.closeness;
+
+        const daylight = THREE.MathUtils.smoothstep(helm.zoom, 0.3, 0.75);
+        renderer.setClearColor(Utils.interpolateOklab(0x000022, 0x3d6db7, daylight), 1);
 
         atmosphere.scale.setScalar(Utils.lerp(1, 0.99, scrollPos));
 
         aimCamera();
-
-        planet.rotation.y += scrollPos === 0 ? 0.001 : 0;
-        planet.updateMatrixWorld();
-
-        if (scrollPos <= 0 && !zoom) aimed = false;
-        if (!aimed && (scrollPos > 0 || (clicked && boatsOnGlobe))) aimFromSpace();
-        helm.update(performance.now());
-        if (helm.halfway && nextShip !== null) {
-            fleet.selected = nextShip;
-            nextShip = null;
-        }
         moveCamera();
         camera.updateMatrixWorld();
 
-        const ship = fleet.selected !== null && scrollPos > 0.5 ? shipsData[fleet.selected] : null;
+        const ship = fleet.selected !== null && helm.zoom > CLOSE ? shipsData[fleet.selected] : null;
         if (ship !== shownShip) {
             shownShip = ship;
             showDetails(ship);
         }
 
-        if (boatsOnGlobe) clicked = false;
         updateSea(time / 1000);
 
-        if (zoom) {
-            const progress = Math.min(1, (performance.now() - zoom.start) / ZOOM_TIME);
-            scrollPos = progress === 1 ? zoom.to : Utils.lerp(zoom.from, zoom.to, easeInOutCubic(progress));
-            if (progress === 1) zoom = null;
-        }
-
-        dot.material.opacity = Utils.lerp(0.5, 0, scrollPos);
+        dot.material.opacity = Utils.lerp(0.5, 0, daylight);
 
         material.uniforms.waterLevel.value = waterLevel();
         material.uniforms.planetAmplitude.value = planetAmplitude();
