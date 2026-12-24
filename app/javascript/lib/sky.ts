@@ -1,8 +1,10 @@
 import * as THREE from "three";
+import { isMobile } from "./device";
 
 // the globe is so small that its horizon sits this far below eye level when zoomed in
 const HORIZON_DIP = 0.084;
-const BAKE_FRAMES = 48;
+const STRIPS = 144;
+const STRIPS_IN_A_HURRY = 3;
 
 export const skyUniforms = {
     skyMap: { value: null as THREE.Texture | null },
@@ -38,7 +40,7 @@ const quadVertex = `
   }
 `;
 
-const bakeFragment = (noise: string, isMobile: boolean) => `
+const bakeFragment = (noise: string) => `
   varying vec2 vUv;
   uniform vec3 sun;
   uniform vec3 seed;
@@ -183,11 +185,11 @@ const softenFragment = `
 
 /**
  * A daytime sky with volumetric clouds. It is too slow to draw every frame,
- * so it's drawn once into a texture, a strip per frame, while the camera flies in.
+ * so it's drawn into a texture a strip per frame, ahead of time while the globe is on screen.
  */
 export class Sky {
     readonly dome: THREE.Mesh;
-    private strip = BAKE_FRAMES;
+    private strip = 0;
     private readonly target: THREE.WebGLRenderTarget;
     private readonly softTarget: THREE.WebGLRenderTarget;
     private readonly camera = new THREE.Camera();
@@ -200,7 +202,7 @@ export class Sky {
         skyFromWorld: { value: new THREE.Matrix3() },
     };
 
-    constructor(private readonly renderer: THREE.WebGLRenderer, noise: string, sun: THREE.Vector3, isMobile: boolean) {
+    constructor(private readonly renderer: THREE.WebGLRenderer, noise: string, sun: THREE.Vector3) {
         const options = { type: THREE.HalfFloatType, wrapS: THREE.RepeatWrapping, depthBuffer: false };
         this.target = new THREE.WebGLRenderTarget(isMobile ? 2048 : 4096, isMobile ? 512 : 1024, options);
         this.target.scissorTest = true;
@@ -211,7 +213,7 @@ export class Sky {
         this.bake = new THREE.ShaderMaterial({
             uniforms: { sun: { value: sun }, seed: { value: new THREE.Vector3() } },
             vertexShader: quadVertex,
-            fragmentShader: bakeFragment(noise, isMobile),
+            fragmentShader: bakeFragment(noise),
         });
         const soften = new THREE.ShaderMaterial({
             uniforms: { skyMap: skyUniforms.skyMap },
@@ -224,6 +226,8 @@ export class Sky {
             scene.add(quad);
             renderer.compileAsync(scene, this.camera);
         }
+
+        this.renew();
 
         this.dome = new THREE.Mesh(
             new THREE.IcosahedronGeometry(1, 4),
@@ -263,7 +267,8 @@ export class Sky {
         this.dome.raycast = () => {};
     }
 
-    start() {
+    /** Draw a different sky for next time. */
+    renew() {
         this.strip = 0;
         skyUniforms.skyReady.value = 0;
         this.bake.uniforms.seed.value.set(Math.random() * 400, Math.random() * 40, Math.random() * 400);
@@ -271,8 +276,9 @@ export class Sky {
 
     /** frame turns the sky's own axes (y up, -z ahead) into world axes. */
     update(frame: THREE.Quaternion, zoom: number) {
-        if (this.strip < BAKE_FRAMES) this.bakeStrip();
-        else skyUniforms.skyReady.value = Math.min(1, skyUniforms.skyReady.value + 0.06);
+        const strips = zoom > 0 ? STRIPS_IN_A_HURRY : 1;
+        for (let i = 0; i < strips && this.strip < STRIPS; i++) this.bakeStrip();
+        if (this.strip === STRIPS) skyUniforms.skyReady.value = Math.min(1, skyUniforms.skyReady.value + 0.06);
 
         this.domeUniforms.skyFromWorld.value.setFromMatrix4(
             new THREE.Matrix4().makeRotationFromQuaternion(frame.clone().invert()),
@@ -283,13 +289,13 @@ export class Sky {
 
     private bakeStrip() {
         const { width, height } = this.target;
-        const left = Math.floor((this.strip * width) / BAKE_FRAMES);
-        const right = Math.floor(((this.strip + 1) * width) / BAKE_FRAMES);
+        const left = Math.floor((this.strip * width) / STRIPS);
+        const right = Math.floor(((this.strip + 1) * width) / STRIPS);
         this.target.scissor.set(left, 0, right - left, height);
         this.renderer.setRenderTarget(this.target);
         this.renderer.render(this.bakeScene, this.camera);
 
-        if (++this.strip === BAKE_FRAMES) {
+        if (++this.strip === STRIPS) {
             this.renderer.setRenderTarget(this.softTarget);
             this.renderer.render(this.softenScene, this.camera);
         }

@@ -6,7 +6,8 @@ import {
     fragmentShader,
     vertexShader,
     TerrainMap,
-    terrain as terrainNoise,
+    drawLandMap,
+    land,
     buildNearLand,
     vertexIdentityShader,
     fragmentAtmosphereShader,
@@ -14,7 +15,9 @@ import {
 } from "../lib/gpu";
 import { prepareBoatGeometry } from "../lib/boat";
 import { Fleet } from "../lib/fleet";
+import { isMobile } from "../lib/device";
 import { Helm } from "../lib/helm";
+import { Pace } from "../lib/pace";
 import { buildSeaPatch, SEA_UNIT, seaUniforms } from "../lib/sea";
 import { Sky } from "../lib/sky";
 import localforage from "localforage";
@@ -125,10 +128,6 @@ async function buildScene() {
         1000,
     );
 
-    // Detect mobile for performance optimizations
-    const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) 
-        || window.innerWidth < 768;
-
     const renderer = new THREE.WebGLRenderer({
         canvas,
         alpha: true,
@@ -151,6 +150,7 @@ async function buildScene() {
             ...seaUniforms,
             sunDirection: { value: new THREE.Vector3(10, -5, 10).normalize() },
             sunOnPlanet: { value: new THREE.Vector3() },
+            landMap: { value: drawLandMap(renderer) },
             waterLevel: { value: 0.5 },
             planetAmplitude: { value: 0.5 },
             planetFromSea: { value: new THREE.Matrix3() },
@@ -167,12 +167,12 @@ async function buildScene() {
     };
 
     const planet = new THREE.Group();
-    const nearLand = buildNearLand(material, isMobile);
+    const nearLand = buildNearLand(material);
     planet.add(sphere, nearLand);
     planet.rotation.z = Utils.rad(23.5);
     camera.position.z = 2;
 
-    const atmosphereGeometry = geometry.clone();
+    const atmosphereGeometry = new THREE.IcosahedronGeometry(1, 24);
     atmosphereGeometry.scale(1.055, 1.055, 1.055);
     const atmosphereMaterial = new THREE.ShaderMaterial({
         side: THREE.BackSide,
@@ -206,12 +206,15 @@ async function buildScene() {
 
     const sea = new THREE.Group();
     sea.scale.setScalar(SEA_UNIT);
-    const seaPatch = buildSeaPatch(perlin, perlin + terrainNoise, material.uniforms, isMobile);
+    const seaPatch = buildSeaPatch(perlin, perlin + land, material.uniforms);
     sea.add(seaPatch);
+    // nearest first, so hidden pixels are skipped
+    seaPatch.renderOrder = 1;
+    nearLand.renderOrder = sphere.renderOrder = 2;
     scene.add(sea);
 
     const closeSun = new THREE.Vector3(-0.72, 0.5, -0.3).normalize();
-    const sky = new Sky(renderer, perlin, closeSun, isMobile);
+    const sky = new Sky(renderer, perlin, closeSun);
     scene.add(sky.dome);
 
     // Ship color configuration - green if created in last month, otherwise white
@@ -236,13 +239,13 @@ async function buildScene() {
     let boatsOnGlobe = false;
 
     const logFailure = (error: unknown) => console.error("Failed to load the boats", error);
-    loadBoat("ship_lod0.gltf")
+    loadBoat("ship_lod_space.glb")
         .then((geometry) => {
             fleet.addGlobeModel(geometry, planet);
             boatsOnGlobe = true;
         })
         .catch(logFailure);
-    Promise.all(["ship_lod_mid.glb", "ship_lod_far.glb", "ship_lod_high.gltf"].map(loadBoat))
+    Promise.all(["ship_lod_mid.glb", "ship_lod_far.glb", "ship_lod_high.glb"].map(loadBoat))
         .then(([mid, far, detailed]) => {
             fleet.addNearbyModels(mid, far, detailed);
             fleet.group.visible = seaPatch.visible = nearLand.visible = true;
@@ -387,6 +390,8 @@ async function buildScene() {
         camera.setViewOffset(width, height, 0, width < 640 ? height * 0.2 * scrollPos : 0, width, height);
     }
 
+    const pace = new Pace(renderer);
+    let wasClose = false;
     let zoomed = false;
     const planetFromWorld = new THREE.Matrix4();
 
@@ -423,18 +428,24 @@ async function buildScene() {
 
         if (zoomed !== scrollPos > 0) {
             zoomed = !zoomed;
-            if (zoomed) sky.start();
+            if (!zoomed) sky.renew();
         }
         sky.update(helm.frame, scrollPos);
     }
 
+    let aimed = false;
+
+    /** Picks the ship to fly to, once the visitor clicks or starts to scroll in. */
     function aimFromSpace() {
+        aimed = true;
         const [hit] = pickHelper.pick(pickPosition, sphere, camera);
         const point = hit?.point ?? front.clone();
         fleet.selected = fleet.nearest(planet.worldToLocal(point.clone()));
         if (fleet.selected !== null) point.copy(planet.localToWorld(fleet.position(fleet.selected).clone()));
         helm.place(point, viewer);
-        if (clicked && hit && boatsOnGlobe && fleet.selected !== null) zoomTo(1);
+        if (scrollPos > 0) return;
+        if (hit && fleet.selected !== null) zoomTo(1);
+        else aimed = false;
     }
 
     function moveCamera() {
@@ -465,7 +476,8 @@ async function buildScene() {
         planet.rotation.y += scrollPos === 0 ? 0.001 : 0;
         planet.updateMatrixWorld();
 
-        if (scrollPos <= 0) aimFromSpace();
+        if (scrollPos <= 0 && !zoom) aimed = false;
+        if (!aimed && (scrollPos > 0 || (clicked && boatsOnGlobe))) aimFromSpace();
         helm.update(performance.now());
         if (helm.halfway && nextShip !== null) {
             fleet.selected = nextShip;
@@ -498,6 +510,14 @@ async function buildScene() {
             atmosphereMaterial.uniforms.scrollPos.value =
             scrollPos;
 
+        const closeNow = scrollPos === 1;
+        dot.visible = atmosphere.visible = !closeNow;
+        renderer.shadowMap.autoUpdate = fleet.group.visible;
+        if (wasClose !== closeNow) {
+            wasClose = closeNow;
+            pace.restart();
+        }
+        pace.tick(time);
         renderer.render(scene, camera);
 
         if (!initialised) {

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { isMobile } from "./device";
 import { patchHidesPlanet, polarGrid, SEA_UNIT, seaShading } from "./sea";
 
 export const perlin = `
@@ -85,7 +86,7 @@ export const perlin = `
   }
   `;
 
-export const terrain = `
+const terrain = `
   // the planet's height with finer octaves than the globe's mesh can hold
   float terrain(vec3 p) {
       return fbm(p)
@@ -94,6 +95,88 @@ export const terrain = `
         + (noise(p * 270.0) - 0.5) * 0.0022;
   }
 `;
+
+const relief = `
+  // slope to the east and north, then patches of vegetation
+  vec3 computeRelief(vec3 p, float height) {
+      vec3 east = normalize(cross(vec3(0.0, 1.0, 0.0001), p));
+      vec3 north = cross(p, east);
+      const float STEP = 0.0035;
+      vec2 slope = vec2(terrain(normalize(p + east * STEP)), terrain(normalize(p + north * STEP))) - height;
+      return vec3(slope / STEP, fbm(p * 9.0 + 3.0));
+  }
+`;
+
+// phones read the land from a texture, since working it out takes about 30 noise lookups per pixel
+export const land = isMobile
+    ? `
+  uniform sampler2D landMap;
+
+  vec4 landAt(vec3 p) {
+      vec2 uv = vec2(atan(p.z, p.x) / 6.28318530718 + 0.5, acos(clamp(p.y, -1.0, 1.0)) / 3.14159265359);
+      return textureLod(landMap, uv, 0.0);
+  }
+
+  float heightAt(vec3 p) { return 0.65 + landAt(p).x; }
+  vec3 reliefAt(vec3 p, float height) { return landAt(p).yzw; }
+  float mottle(vec3 p) { return landAt(p).w; }
+`
+    : `
+  ${terrain}
+  ${relief}
+  float heightAt(vec3 p) { return terrain(p); }
+  vec3 reliefAt(vec3 p, float height) { return computeRelief(p, height); }
+  float mottle(vec3 p) { return fbm(p * 5.0); }
+`;
+
+const fullScreenVertexShader = `
+  varying vec2 vUv;
+  void main() {
+      vUv = uv;
+      gl_Position = vec4(position.xy, 0.0, 1.0);
+  }
+`;
+
+function drawInto(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget, fragmentShader: string) {
+    const material = new THREE.ShaderMaterial({ vertexShader: fullScreenVertexShader, fragmentShader });
+    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
+    quad.frustumCulled = false;
+
+    const previous = renderer.getRenderTarget();
+    renderer.setRenderTarget(target);
+    renderer.render(new THREE.Scene().add(quad), new THREE.Camera());
+    renderer.setRenderTarget(previous);
+    material.dispose();
+    quad.geometry.dispose();
+}
+
+export function drawLandMap(renderer: THREE.WebGLRenderer): THREE.Texture | null {
+    if (!isMobile) return null;
+    const target = new THREE.WebGLRenderTarget(2048, 1024, {
+        type: THREE.HalfFloatType,
+        wrapS: THREE.RepeatWrapping,
+        depthBuffer: false,
+    });
+    drawInto(
+        renderer,
+        target,
+        `
+  varying vec2 vUv;
+  ${perlin}
+  ${terrain}
+  ${relief}
+
+  void main() {
+      float around = (vUv.x - 0.5) * 6.28318530718;
+      float down = vUv.y * 3.14159265359;
+      vec3 p = vec3(sin(down) * cos(around), cos(down), sin(down) * sin(around));
+      float height = terrain(p);
+      gl_FragColor = vec4(height - 0.65, computeRelief(p, height));
+  }
+`,
+    );
+    return target.texture;
+}
 
 export const vertexShader = `
   ${perlin}
@@ -120,7 +203,7 @@ export const vertexShader = `
 /** Land around the boat. Its flat polar mesh is wrapped onto the planet and raised by the full terrain. */
 const nearLandVertexShader = `
   ${perlin}
-  ${terrain}
+  ${land}
 
   uniform float planetAmplitude;
   uniform float waterLevel;
@@ -135,14 +218,14 @@ const nearLandVertexShader = `
       vec2 bearing = angle > 0.0 ? position.xz / angle : vec2(0.0);
       vPosition = planetFromSea * vec3(bearing.x * sin(angle), cos(angle), bearing.y * sin(angle));
 
-      vec3 raised = vPosition * (1.0 + (max(waterLevel, terrain(vPosition)) - .65) * planetAmplitude);
+      vec3 raised = vPosition * (1.0 + (max(waterLevel, heightAt(vPosition)) - .65) * planetAmplitude);
       vWorld = (modelMatrix * vec4(raised, 1.0)).xyz;
       vSea = (seaFromPlanet * vec4(raised, 1.0)).xyz;
       gl_Position = projectionMatrix * modelViewMatrix * vec4(raised, 1.0);
   }
 `;
 
-export function buildNearLand(planetMaterial: THREE.ShaderMaterial, isMobile: boolean): THREE.Mesh {
+export function buildNearLand(planetMaterial: THREE.ShaderMaterial): THREE.Mesh {
     const material = new THREE.ShaderMaterial({
         uniforms: planetMaterial.uniforms,
         vertexShader: nearLandVertexShader,
@@ -165,7 +248,7 @@ export const fragmentShader = `
   uniform mat3 planetFromSea;
 
 ${perlin}
-${terrain}
+${land}
 ${seaShading}
 
   float easeInExpo(float x) {
@@ -176,7 +259,7 @@ ${seaShading}
       float depth = clamp((waterLevel - height) / 0.16, 0.0, 1.0);
       vec3 color = mix(vec3(0.10, 0.62, 0.66), vec3(0.03, 0.33, 0.58), smoothstep(0.0, 0.22, depth));
       color = mix(color, vec3(0.012, 0.12, 0.33), smoothstep(0.12, 0.9, depth));
-      color *= 0.88 + 0.24 * fbm(p * 5.0);
+      color *= 0.88 + 0.24 * mottle(p);
 
       vec2 ripple = vec2(noise(p * 170.0 + seconds * 0.3), noise(p.zxy * 170.0 - seconds * 0.3)) - 0.5;
       vec3 up = normalize(vWorld);
@@ -197,12 +280,11 @@ ${seaShading}
       return noise(q * 0.9) * 0.45 + noise(q * 2.3 + 5.0) * 0.3 + noise(q * 6.1) * 0.17 + noise(q * 15.0) * 0.08;
   }
 
-  vec3 land(vec3 p, float height) {
+  vec3 landColor(vec3 p, float height) {
       vec3 east = normalize(cross(vec3(0.0, 1.0, 0.0001), p));
       vec3 north = cross(p, east);
-      const float STEP = 0.0035;
-      vec2 slope = vec2(terrain(normalize(p + east * STEP)), terrain(normalize(p + north * STEP))) - height;
-      slope *= planetAmplitude / STEP;
+      vec3 relief = reliefAt(p, height);
+      vec2 slope = relief.xy * planetAmplitude;
       vec3 normal = normalize(p - (east * slope.x + north * slope.y) * 0.8);
 
       float steep = 1.0 - dot(normal, p);
@@ -223,7 +305,7 @@ ${seaShading}
 
       float altitude = (height - waterLevel) / 0.15;
       steep += (bump - 0.5) * 0.16 * near;
-      float patches = fbm(p * 9.0 + 3.0);
+      float patches = relief.z;
       float speckle = noise(p * 420.0) * 0.6 + noise(p * 900.0) * 0.4;
 
       vec3 forest = mix(vec3(0.012, 0.045, 0.012), vec3(0.035, 0.095, 0.022), speckle);
@@ -276,18 +358,21 @@ ${seaShading}
 
   void main() {
       vec3 p = normalize(vPosition);
-      float height = terrain(p);
-      vec3 color;
+      float height = heightAt(p);
+      vec3 color = vec3(0.0);
 
       // triangles along the shore rise out of the water before the exact height does
       bool shore = closeUp > 0.99 && vSea.y + dot(vSea.xz, vSea.xz) * ${(SEA_UNIT / 2).toFixed(5)} > 0.03;
 
       if (height <= waterLevel && !shore) {
-        if (${patchHidesPlanet}) discard;
-        color = oceanFromSpace(p, height);
+        if (${patchHidesPlanet}) {
+          discard;
+          return;
+        }
+        if (scrollPos < 1.0) color = oceanFromSpace(p, height);
         if (scrollPos > 0.3) color = mix(color, closeSea(vSea, (waterLevel - height) * planetAmplitude * TO_BOATS), easeInExpo(scrollPos));
       } else {
-        color = land(p, height);
+        color = landColor(p, height);
       }
 
       gl_FragColor = vec4(color, 1.0);
@@ -382,15 +467,10 @@ export class TerrainMap {
 
     constructor(renderer: THREE.WebGLRenderer, private readonly waterLevel: number, private readonly amplitude: number) {
         const target = new THREE.WebGLRenderTarget(MAP_WIDTH, MAP_HEIGHT, { depthBuffer: false });
-        const material = new THREE.ShaderMaterial({
-            vertexShader: `
-        varying vec2 vUv;
-        void main() {
-          vUv = uv;
-          gl_Position = vec4(position.xy, 0.0, 1.0);
-        }
-      `,
-            fragmentShader: `
+        drawInto(
+            renderer,
+            target,
+            `
         varying vec2 vUv;
         ${perlin}
 
@@ -401,18 +481,9 @@ export class TerrainMap {
           gl_FragColor = vec4(floor(height) / 255.0, fract(height), 0.0, 1.0);
         }
       `,
-        });
-        const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
-        quad.frustumCulled = false;
-
-        const previous = renderer.getRenderTarget();
-        renderer.setRenderTarget(target);
-        renderer.render(new THREE.Scene().add(quad), new THREE.Camera());
+        );
         renderer.readRenderTargetPixels(target, 0, 0, MAP_WIDTH, MAP_HEIGHT, this.pixels);
-        renderer.setRenderTarget(previous);
         target.dispose();
-        material.dispose();
-        quad.geometry.dispose();
     }
 
     private noiseAt(point: THREE.Vector3): number {

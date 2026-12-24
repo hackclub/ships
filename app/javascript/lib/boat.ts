@@ -9,20 +9,30 @@ export function prepareBoatGeometry(geometry: THREE.BufferGeometry): THREE.Buffe
     return geometry.scale(BOAT_SCALE, BOAT_SCALE, BOAT_SCALE).translate(0, -DRAFT * BOAT_SCALE, 0);
 }
 
+export const globeUniforms = {
+    boatSize: { value: 1 },
+    hiddenCenter: { value: new THREE.Vector3() },
+    hiddenReach: { value: 0 },
+};
+
 /** Paints the boat by position on the model, since it has no textures. The material colour is the hull paint. */
-export function boatMaterial(noise: string): THREE.MeshStandardMaterial {
+export function boatMaterial(noise: string, onGlobe = false): THREE.MeshStandardMaterial {
     const material = new THREE.MeshStandardMaterial({ roughness: 0.6 });
+    if (onGlobe) material.defines = { ...material.defines, ON_GLOBE: "" };
 
     material.onBeforeCompile = (shader) => {
         const { closeUp, seaCamera, seaFromWorld, softSkyMap, skyReady } = seaUniforms;
-        Object.assign(shader.uniforms, { closeUp, seaCamera, seaFromWorld, softSkyMap, skyReady });
+        Object.assign(shader.uniforms, { closeUp, seaCamera, seaFromWorld, softSkyMap, skyReady }, globeUniforms);
         shader.vertexShader = shader.vertexShader
-            .replace("#include <common>", "#include <common>\nvarying vec3 vBoat;\nvarying vec3 vBoatNormal;\nvarying vec3 vSea;\nuniform mat4 seaFromWorld;")
+            .replace("#include <common>", "#include <common>\nvarying vec3 vBoat;\nvarying vec3 vBoatNormal;\nvarying vec3 vSea;\nuniform mat4 seaFromWorld;\nuniform float boatSize;\nuniform vec3 hiddenCenter;\nuniform float hiddenReach;")
             .replace(
                 "#include <begin_vertex>",
                 `#include <begin_vertex>
         vBoat = position / ${BOAT_SCALE.toFixed(4)} + vec3(0.0, ${DRAFT.toFixed(4)}, 0.0);
-        vBoatNormal = normal;`,
+        vBoatNormal = normal;
+        #ifdef ON_GLOBE
+          transformed *= distance(instanceMatrix[3].xyz, hiddenCenter) < hiddenReach ? 0.0 : boatSize;
+        #endif`,
             )
             .replace(
                 "#include <project_vertex>",
@@ -91,10 +101,12 @@ export function boatMaterial(noise: string): THREE.MeshStandardMaterial {
             .replace(
                 "#include <colorspace_fragment>",
                 `#include <colorspace_fragment>
+        if (closeUp > 0.0) {
         vec3 away = vSea - seaCamera;
         float range = length(away);
         vec3 haze = pow(1.0 - exp(-sky(normalize(vec3(away.x, 0.015 * range, away.z))) * 1.35), vec3(1.0 / 2.2));
-        gl_FragColor.rgb = mix(gl_FragColor.rgb, haze, closeUp * 0.6 * smoothstep(8.0, 60.0, range));`,
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, haze, closeUp * 0.6 * smoothstep(8.0, 60.0, range));
+        }`,
             );
     };
 

@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { boatMaterial } from "./boat";
+import { boatMaterial, globeUniforms } from "./boat";
 import { HULLS, PATCH_RADIUS, SEA_UNIT, seaUniforms, swellFade, swellHeight } from "./sea";
 
 const MAX_NEARBY = 1200;
@@ -7,6 +7,9 @@ const MID_RANGE = 14;
 const BOAT_TOP = 0.09;
 const BOAT_MIDDLE = 0.8;
 const TOO_CLOSE = 1.6;
+const REGIONS = 128;
+const REGION_SIZE = 0.2;
+const BOAT_HORIZON = 0.2;
 
 interface NearbyBoat {
     index: number;
@@ -23,8 +26,7 @@ export class Fleet {
     selected: number | null = null;
     nearby: NearbyBoat[] = [];
     private readonly quaternions: THREE.Quaternion[];
-    private globe?: THREE.InstancedMesh;
-    private globeState = "";
+    private regions: { center: THREE.Vector3; mesh: THREE.InstancedMesh }[] = [];
     private mid?: THREE.InstancedMesh;
     private far?: THREE.InstancedMesh;
     private detailed?: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
@@ -53,9 +55,32 @@ export class Fleet {
     }
 
     addGlobeModel(geometry: THREE.BufferGeometry, planet: THREE.Object3D) {
-        this.globe = this.instances(geometry, this.count);
-        this.colors.forEach((color, i) => this.globe!.setColorAt(i, color));
-        planet.add(this.globe);
+        const golden = Math.PI * (3 - Math.sqrt(5));
+        const centers = Array.from({ length: REGIONS }, (_, i) => {
+            const y = 1 - (2 * i + 1) / REGIONS;
+            const across = Math.sqrt(1 - y * y);
+            return new THREE.Vector3(Math.cos(golden * i) * across, y, Math.sin(golden * i) * across);
+        });
+        const members: number[][] = centers.map(() => []);
+        this.positions.forEach((position, i) => {
+            let home = 0;
+            for (let r = 1; r < REGIONS; r++) if (position.dot(centers[r]) > position.dot(centers[home])) home = r;
+            members[home].push(i);
+        });
+
+        const material = boatMaterial(this.noise, true);
+        const matrix = new THREE.Matrix4();
+        const size = new THREE.Vector3(1, 1, 1);
+        this.regions = centers.flatMap((center, r) => {
+            if (!members[r].length) return [];
+            const mesh = new THREE.InstancedMesh(geometry, material, members[r].length);
+            members[r].forEach((boat, i) => {
+                mesh.setMatrixAt(i, matrix.compose(this.positions[boat], this.quaternions[boat], size));
+                mesh.setColorAt(i, this.colors[boat]);
+            });
+            planet.add(mesh);
+            return [{ center, mesh }];
+        });
     }
 
     addNearbyModels(mid: THREE.BufferGeometry, far: THREE.BufferGeometry, detailed: THREE.BufferGeometry) {
@@ -86,25 +111,18 @@ export class Fleet {
             this.nearby = [];
             seaUniforms.hullCount.value = 0;
         }
-        this.updateGlobe(zoom, close);
+        this.updateGlobe(zoom, close, eye.clone().applyMatrix4(seaFromPlanet.clone().invert()));
     }
 
-    private updateGlobe(zoom: number, close: boolean) {
-        if (!this.globe) return;
-        this.globe.visible = !(close && zoom === 1);
-        const state = `${zoom} ${close}`;
-        if (!this.globe.visible || state === this.globeState) return;
-        this.globeState = state;
+    /** Skips whole regions of boats that are behind the globe. */
+    private updateGlobe(zoom: number, close: boolean, eye: THREE.Vector3) {
+        globeUniforms.boatSize.value = THREE.MathUtils.lerp(1, 0.2, zoom);
+        if (!close) globeUniforms.hiddenReach.value = 0;
 
-        const drawnClose = new Set(this.nearby.map(({ index }) => index));
-        const scale = new THREE.Vector3().setScalar(THREE.MathUtils.lerp(1, 0.2, zoom));
-        const none = new THREE.Vector3();
-        const matrix = new THREE.Matrix4();
-        for (let i = 0; i < this.count; i++) {
-            matrix.compose(this.positions[i], this.quaternions[i], drawnClose.has(i) ? none : scale);
-            this.globe.setMatrixAt(i, matrix);
+        const horizon = Math.acos(1 / Math.max(eye.length(), 1)) + BOAT_HORIZON + REGION_SIZE;
+        for (const { center, mesh } of this.regions) {
+            mesh.visible = !(close && zoom === 1) && eye.angleTo(center) < horizon;
         }
-        this.globe.instanceMatrix.needsUpdate = true;
     }
 
     private updateNearby(zoom: number, seconds: number, seaFromPlanet: THREE.Matrix4, eye: THREE.Vector3) {
@@ -113,6 +131,8 @@ export class Fleet {
         const eyeOnPlanet = eye.clone().applyMatrix4(planetFromSea);
         const height = THREE.MathUtils.clamp(eyeOnPlanet.length() - 1, 0.001, 0.015);
         const reach = (Math.sqrt(2 * height) + BOAT_TOP) ** 2;
+        globeUniforms.hiddenCenter.value.copy(center);
+        globeUniforms.hiddenReach.value = Math.sqrt(reach);
         const turn = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().extractRotation(seaFromPlanet));
         const size = new THREE.Vector3().setScalar(THREE.MathUtils.lerp(1, 0.2, zoom) / SEA_UNIT);
 
