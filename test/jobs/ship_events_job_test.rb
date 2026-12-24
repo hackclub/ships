@@ -23,6 +23,23 @@ class ShipEventsJobTest < ActiveJob::TestCase
     assert_empty WebhookDelivery.all
   end
 
+  test "starting over after a failure doesn't announce old ships" do
+    SyncState.find_by!(name: "events").update!(cursor: nil)
+    YswsProjectEntry.update_all(announced: false)
+    original = YswsProjectEntry.method(:active)
+    YswsProjectEntry.define_singleton_method(:active) { raise ActiveRecord::Deadlocked }
+    assert_enqueued_with(job: ShipEventsJob) { ShipEventsJob.perform_now }
+    assert_nil SyncState.find_by!(name: "events").cursor
+    YswsProjectEntry.define_singleton_method(:active, original)
+
+    ShipEventsJob.perform_now
+    assert YswsProjectEntry.sole.announced
+    change(YswsProjectEntry.sole, "description = 'new'")
+    assert_equal [ "ship.updated" ], new_deliveries.map(&:last).uniq
+  ensure
+    YswsProjectEntry.define_singleton_method(:active, original)
+  end
+
   test "approved, updated and removed" do
     ship = create_ship("rec1", email: "ada@example.com")
     assert_equal [ [ @mine.id, "ship.approved" ], [ @all.id, "ship.approved" ] ], new_deliveries

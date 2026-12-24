@@ -2,6 +2,8 @@
 class ShipEventsJob < ApplicationJob
   queue_as :default
   limits_concurrency to: 1, key: "events", duration: 30.minutes, on_conflict: :discard
+  # a sync can be writing the same ships
+  retry_on ActiveRecord::Deadlocked, wait: 10.seconds, attempts: 5
 
   # the change feed holds back the last minute
   DELAY = 90.seconds
@@ -29,8 +31,9 @@ class ShipEventsJob < ApplicationJob
   private
 
   def start_from_now(state)
-    state.update!(cursor: YswsProjectEntry.last_settled_change_seq)
-    YswsProjectEntry.active.where(change_seq: ..state.cursor).update_all(announced: true)
+    cursor = YswsProjectEntry.last_settled_change_seq
+    YswsProjectEntry.active.where(change_seq: ..cursor, announced: false).in_batches(of: BATCH_SIZE).update_all(announced: true)
+    state.update!(cursor: cursor)
   end
 
   def deliver(entries, webhooks, state)

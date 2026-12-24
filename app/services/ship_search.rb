@@ -11,7 +11,7 @@ class ShipSearch
   # @return [Array(Array<YswsProjectEntry>, Integer)] One page of ships with a score, and how many there are.
   def results(scope, page:, per_page:)
     scope = ShipFilter.apply(scope, @filters)
-    scope = scope.where(matches) if @query.present?
+    scope = scope.merge(matches) if @query.present?
     order = @query.present? ? "score DESC, approved_at DESC NULLS LAST, id DESC" : "approved_at DESC NULLS LAST, id DESC"
     rows = scope.select(*YswsProjectEntry.column_names, Arel.sql("#{score} AS score")).order(Arel.sql(order)).limit(per_page).offset((page - 1) * per_page).to_a
     [ rows, scope.count ]
@@ -28,10 +28,10 @@ class ShipSearch
   end
 
   def matches
-    sql(<<~SQL.squish)
-      search_vector @@ websearch_to_tsquery('english', :q) OR repo_name % :q OR repo_name ILIKE :like OR github_login % :q OR
-      ysws_project_entries.email IN (SELECT email FROM users WHERE display_name_from_slack % :q AND email IS NOT NULL)
-    SQL
+    # looked up separately, a subquery inside the OR makes postgres scan every ship
+    emails = User.where(sql("display_name_from_slack % :q")).where.not(email: nil).pluck(:email)
+    YswsProjectEntry.where(sql("search_vector @@ websearch_to_tsquery('english', :q) OR repo_name % :q OR repo_name ILIKE :like OR github_login % :q"))
+      .or(YswsProjectEntry.where(email: emails))
   end
 
   def score
