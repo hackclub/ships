@@ -384,7 +384,7 @@ function plantMaterial(uniforms: Record<string, THREE.IUniform>, hidden: string)
           paint *= 0.9 + 0.2 * noise(vModel * vec3(34.0, 9.0, 34.0));
         }
         float sunlight = max(dot(normal, sunOnPlanet) * 0.75 + 0.25, 0.0);
-        vec3 color = paint * (sunlight * vec3(1.75, 1.62, 1.42) + vec3(0.26, 0.34, 0.46));
+        vec3 color = paint * outdoorLight(sunlight);
         color += vPaint.rgb * max(vPaint.a, 0.0) * (1.5 + 2.5 * pow(0.5 + 0.5 * sin(seconds * 2.2), 6.0));
 
         vec3 away = vSea - seaCamera;

@@ -232,6 +232,7 @@ async function buildScene() {
 
     renderer.shadowMap.enabled = true;
     const sun = new THREE.DirectionalLight(0xfff0dc, 3);
+    const [sunColor, moonColor] = [sun.color.clone(), new THREE.Color(0x9fbdf5)];
     sun.castShadow = true;
     sun.shadow.mapSize.setScalar(isMobile ? 1024 : 2048);
     sun.shadow.bias = -0.0006;
@@ -249,8 +250,9 @@ async function buildScene() {
     nearLand.renderOrder = sphere.renderOrder = 2;
     scene.add(sea);
 
-    const closeSun = new THREE.Vector3(-0.72, 0.5, -0.3).normalize();
-    const sky = new Sky(renderer, perlin, closeSun);
+    // low enough on phones to clear the links at the top
+    const moon = (isMobile ? new THREE.Vector3(0.19, 0.31, -0.93) : new THREE.Vector3(0.27, 0.42, -0.87)).normalize();
+    const sky = new Sky(renderer, perlin, moon);
     scene.add(sky.dome);
 
     // Ship color configuration - green if created in last month, otherwise white
@@ -509,7 +511,7 @@ async function buildScene() {
         flora.update(scrollPos, camera.position.clone().applyMatrix4(planetFromWorld));
 
         const spaceSun = material.uniforms.sunDirection.value.copy(overheadSun).applyQuaternion(helm.frame);
-        const sunDirection = spaceSun.clone().lerp(closeSun.clone().applyQuaternion(helm.frame), scrollPos).normalize();
+        const sunDirection = spaceSun.clone().lerp(moon.clone().applyQuaternion(helm.frame), scrollPos).normalize();
         material.uniforms.sunOnPlanet.value.copy(sunDirection).transformDirection(planetFromWorld);
         seaSun.value.copy(sunDirection).transformDirection(seaFromWorld.value);
 
@@ -525,7 +527,7 @@ async function buildScene() {
             zoomed = !zoomed;
             if (!zoomed && !helm.flying) sky.renew();
         }
-        sky.update(helm.frame, scrollPos);
+        sky.update(helm.frame, scrollPos, seconds);
     }
 
     function moveCamera() {
@@ -552,8 +554,12 @@ async function buildScene() {
         else if (!helm.flying && helm.zoom > 0.8 && boatsOnGlobe) fleet.selected ??= shipNear(helm.position);
         scrollPos = helm.closeness;
 
-        const daylight = THREE.MathUtils.smoothstep(helm.zoom, 0.3, 0.75);
-        renderer.setClearColor(Utils.interpolateOklab(0x000022, 0x3d6db7, daylight), 1);
+        const night = THREE.MathUtils.smoothstep(helm.zoom, 0.3, 0.75);
+        seaUniforms.night.value = night;
+        renderer.setClearColor(Utils.interpolateOklab(0x000022, 0x1b2a4a, night), 1);
+        sun.intensity = Utils.lerp(3, 0.75, night);
+        sun.color.lerpColors(sunColor, moonColor, night);
+        skyLight.intensity = Utils.lerp(1.6, 0.65, night);
 
         atmosphere.scale.setScalar(Utils.lerp(1, 0.99, scrollPos));
 
@@ -569,7 +575,7 @@ async function buildScene() {
 
         updateSea(time / 1000);
 
-        dot.material.opacity = Utils.lerp(0.5, 0, daylight);
+        dot.material.opacity = Utils.lerp(0.5, 0, night);
 
         material.uniforms.waterLevel.value = waterLevel();
         material.uniforms.planetAmplitude.value = planetAmplitude();

@@ -83,7 +83,9 @@ export const seaShading = `
   uniform vec3 seaSun;
   varying vec3 vSea;
   ${skyReflection}
-  const vec3 SUN = vec3(1.0, 0.86, 0.66);
+  const vec3 MOON = vec3(0.70, 0.83, 1.0);
+
+  vec3 dimmed() { return mix(vec3(1.0), vec3(0.17, 0.21, 0.30), night); }
 
   // xy: slope, z: height
   vec3 seaSurface(vec2 q, float pixel) {
@@ -141,11 +143,11 @@ export const seaShading = `
         boat += hullColor * 0.4;
         hits++;
       } else if (boxHit(origin, ray, vec3(0.1, 0.85, 0.0), vec3(0.42, 0.5, 0.34)) > 0.0) {
-        boat += vec3(0.40, 0.38, 0.34);
+        boat += vec3(0.40, 0.38, 0.34) + vec3(3.2, 1.35, 0.35) * night;
         hits++;
       }
     }
-    return mix(color, boat / max(hits, 1.0), hits / ${glsl(REFLECTED_RAYS)});
+    return mix(color, boat / max(hits, 1.0) * dimmed(), hits / ${glsl(REFLECTED_RAYS)});
   }
 
   float boatShadow(vec2 point, vec4 hull) {
@@ -199,12 +201,12 @@ export const seaShading = `
     vec3 seabed = vec3(0.36, 0.33, 0.22) * (0.75 + 0.5 * noise(water * 0.8));
     float clear = exp(-max(depth, 0.0) * 0.17);
     body = mix(body, mix(vec3(0.02, 0.26, 0.27), seabed, clear * clear * clear), clear * 0.9);
-    body *= mix(0.45, 1.0, shadow);
+    body *= mix(0.45, 1.0, shadow) * dimmed();
 
     vec3 color = mix(body, reflectedScene(fromHull, normalize(bounce), hull, hullColors[nearest]), fresnel);
 
     float glint = max(dot(normalize(bounce), seaSun), 0.0);
-    color += SUN * (pow(glint, 420.0) * 9.0 + pow(glint, 40.0) * 0.22) * shadow;
+    color += MOON * (pow(glint, 420.0) * 1.5 + pow(glint, 40.0) * 0.07) * shadow;
 
     float bubbles = noise(water * 9.0 + seconds * 0.25) * 0.6 + noise(water * 23.0 - seconds * 0.4) * 0.4;
     float foam = smoothstep(0.74, 0.95, crest + (bubbles - 0.5) * 0.3) * smoothstep(0.35, 0.7, bubbles) * 0.55;
@@ -213,7 +215,7 @@ export const seaShading = `
       foam = max(foam, (1.0 - smoothstep(0.0, 0.16, edge)) * smoothstep(0.25, 0.6, bubbles) * 0.8);
     }
     if (depth < 12.0) foam = max(foam, surf(water, depth, pixel) * 0.9);
-    color = mix(color, vec3(0.78, 0.85, 0.87) * mix(0.4, 1.0, shadow), foam);
+    color = mix(color, vec3(0.78, 0.85, 0.87) * mix(0.4, 1.0, shadow) * dimmed() * 1.15, foam);
 
     color = mix(color, sky(normalize(vec3(-view.x, 0.015, -view.z))), 0.7 * smoothstep(8.0, 46.0, range) * (1.0 - smoothstep(0.3, 0.7, view.y)));
     return pow(1.0 - exp(-color * 1.35), vec3(1.0 / 2.2));

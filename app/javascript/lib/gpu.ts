@@ -431,7 +431,7 @@ ${seaShading}
       color = mix(color, sand, beach);
 
       float sunlight = max(dot(normal, sunOnPlanet), 0.0);
-      color *= sunlight * vec3(1.75, 1.62, 1.42) + vec3(0.26, 0.34, 0.46);
+      color *= outdoorLight(sunlight);
       if (cone < 0.5) color += lava(p, solid, bump, cone);
 
       vec3 up = normalize(vWorld);
@@ -456,7 +456,7 @@ ${seaShading}
           discard;
           return;
         }
-        if (scrollPos < 1.0) color = oceanFromSpace(p, height);
+        if (scrollPos < 1.0) color = oceanFromSpace(p, height) * mix(vec3(1.0), vec3(0.30, 0.36, 0.48), night);
         if (scrollPos > 0.3) color = mix(color, closeSea(vSea, (waterLevel - height) * planetAmplitude * TO_BOATS), easeInExpo(scrollPos));
       } else {
         color = landColor(p, height);
@@ -495,8 +495,7 @@ export const fragmentAtmosphereShader = `
   }
 
   void main() {
-    vec3 baseColor = vec3(mix(0.325, 0.761, scrollPos), mix(0.541, 0.863, scrollPos), mix(0.776, 0.922, scrollPos));
-    // vec3 baseColor = vec3(0.325, 0.541, 0.776);
+    vec3 baseColor = mix(vec3(0.325, 0.541, 0.776), vec3(0.16, 0.26, 0.46), scrollPos);
 
     // gl_FragColor = vec4(baseColor, 1.);
 

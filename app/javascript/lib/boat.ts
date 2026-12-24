@@ -21,8 +21,8 @@ export function boatMaterial(noise: string, onGlobe = false): THREE.MeshStandard
     if (onGlobe) material.defines = { ...material.defines, ON_GLOBE: "" };
 
     material.onBeforeCompile = (shader) => {
-        const { closeUp, seaCamera, seaFromWorld, softSkyMap, skyReady } = seaUniforms;
-        Object.assign(shader.uniforms, { closeUp, seaCamera, seaFromWorld, softSkyMap, skyReady }, globeUniforms);
+        const { closeUp, seaCamera, seaFromWorld, softSkyMap, skyReady, night } = seaUniforms;
+        Object.assign(shader.uniforms, { closeUp, seaCamera, seaFromWorld, softSkyMap, skyReady, night }, globeUniforms);
         shader.vertexShader = shader.vertexShader
             .replace("#include <common>", "#include <common>\nvarying vec3 vBoat;\nvarying vec3 vBoatNormal;\nvarying vec3 vSea;\nuniform mat4 seaFromWorld;\nuniform float boatSize;\nuniform vec3 hiddenCenter;\nuniform float hiddenReach;")
             .replace(
@@ -96,6 +96,14 @@ export function boatMaterial(noise: string, onGlobe = false): THREE.MeshStandard
         // from space a boat is a few pixels wide, so its status colour has to carry
         vec3 paint = paintBoat(diffuseColor.rgb, vBoat, normalize(vBoatNormal));
         diffuseColor.rgb = mix(mix(paint, diffuseColor.rgb * 1.3, 0.75), paint, closeUp);`,
+            )
+            .replace(
+                "#include <emissivemap_fragment>",
+                `#include <emissivemap_fragment>
+        vec3 toLamp = vec3(0.1, 1.2, 0.0) - vBoat;
+        float lamplight = max(dot(normalize(vBoatNormal), normalize(toLamp)), 0.0) / (0.12 + dot(toLamp, toLamp));
+        bool indoors = abs(vBoat.x - 0.12) < 0.47 && abs(vBoat.z) < 0.375 && vBoat.y > 0.3 && vBoat.y < 1.6;
+        if (indoors) totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.46, 0.13) * lamplight * 0.85 * night * closeUp;`,
             )
             .replace("#include <roughnessmap_fragment>", "float roughnessFactor = boatRoughness;")
             .replace(
