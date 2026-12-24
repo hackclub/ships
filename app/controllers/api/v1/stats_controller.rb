@@ -5,39 +5,19 @@ module Api
       # GET /api/v1/stats
       # Returns aggregated statistics as JSON.
       def index
-        entries = YswsProjectEntry.active
-
-        stats = Rails.cache.fetch("api/v1/stats", expires_in: 15.minutes) do
-          {
-            total_projects: entries.count,
-            total_hours: entries.sum(:hours_spent).to_f.round,
-            total_stars: entries.sum(:github_stars).to_i,
-            viral_projects: entries.where("github_stars > 5").count,
-            projects_by_country: YswsProjectEntry.active
-              .group_by_normalized_country(entries)
-              .first(15)
-              .to_h,
-            projects_by_ysws: entries
-              .where.not(ysws: [ nil, "" ])
-              .group(:ysws)
-              .count
-              .sort_by { |_, v| -v }
-              .to_h,
-            top_starred: entries
-              .where.not(github_stars: nil)
-              .order(github_stars: :desc)
-              .limit(10)
-              .map { |e| { name: e.name, ysws: e.ysws, code_url: e.code_url, stars: e.github_stars } },
-            recent_projects: entries
-              .where.not(approved_at: nil)
-              .order(approved_at: :desc)
-              .limit(10)
-              .map { |e| { name: e.name, ysws: e.ysws, code_url: e.code_url, approved_at: e.approved_at&.iso8601 } }
-          }
-        end
+        stats = ProjectStats.fetch
 
         expires_in 15.minutes, public: true
-        render json: stats
+        render json: stats.merge(
+          top_starred: stats[:top_starred].map { |e| summary(e).merge(stars: e.github_stars) },
+          recent_projects: stats[:recent_projects].map { |e| summary(e).merge(approved_at: e.approved_at&.iso8601) }
+        )
+      end
+
+      private
+
+      def summary(entry)
+        { name: entry.name, ysws: entry.ysws, code_url: entry.code_url }
       end
     end
   end

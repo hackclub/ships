@@ -1,7 +1,8 @@
 default: &default
   adapter: postgresql
   encoding: unicode
-  pool: <%= ENV.fetch("RAILS_MAX_THREADS") { 5 } %>
+  # puma and solid queue threads share one process
+  pool: <%= ENV.fetch("DB_POOL", 10) %>
 
 development:
   primary:

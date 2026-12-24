@@ -2,14 +2,7 @@
 # Uses the Slack users.info API to get the display name.
 class FetchSlackDisplayNamesJob < ApplicationJob
   queue_as :default
-
-  # Prevents duplicate jobs from running concurrently.
-  def self.perform_later(*args)
-    return if SolidQueue::Job.table_exists? && SolidQueue::Job.where(class_name: name, finished_at: nil).exists?
-    super
-  rescue ActiveRecord::StatementInvalid
-    super
-  end
+  limits_concurrency to: 1, key: "fetch", duration: 1.hour, on_conflict: :discard
 
   # Fetches display names for all users with slack_id but missing display_name_from_slack.
   def perform

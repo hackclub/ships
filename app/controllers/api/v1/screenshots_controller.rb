@@ -55,12 +55,7 @@ module Api
       # @return [String, nil] The screenshot URL or nil.
       def fetch_screenshot_from_airtable(airtable_id)
         Rails.cache.fetch("screenshot_url:#{airtable_id}", expires_in: 1.hour) do
-          record = HackclubAirtable.find("Approved Projects", airtable_id)
-          return nil unless record
-
-          fields = record["fields"] || record
-          screenshot = fields["Screenshot"]
-          screenshot.is_a?(Array) && screenshot.first ? screenshot.first["url"] : nil
+          HackclubAirtable.screenshot_url(HackclubAirtable.find("Approved Projects", airtable_id))
         rescue StandardError => e
           Rails.logger.error "[ScreenshotsController] Failed to fetch screenshot for #{airtable_id}: #{e.message}"
           nil

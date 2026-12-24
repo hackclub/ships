@@ -161,3 +161,12 @@ export function interpolateOklab(
     return rgbToHex(r, g, b_srgb);
 }
 //#endregion
+
+export function escapeHtml(text: unknown): string {
+    return String(text ?? "").replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+}
+
+export function externalLink(url: string | undefined, label: string): string {
+    if (!url || !/^https?:\/\//i.test(url)) return "";
+    return `<a href="${escapeHtml(url)}" target="_blank" rel="noopener">${label}</a>`;
+}

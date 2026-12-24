@@ -1,177 +1,79 @@
+# Syncs approved projects from Airtable to the database, one page at a time.
 class AirtableJob < ApplicationJob
   queue_as :default
+  limits_concurrency to: 1, key: "sync", duration: 1.hour, on_conflict: :discard
 
-  BATCH_SIZE = 100
   SLOW_INTERVAL = 12.hours
   CACHE_KEY = "airtable_job:last_run"
+  FIELDS = [
+    "YSWS Name - Lookup", "Email", "Approved At", "Playable URL", "Code URL", "Description", "Hours Spent",
+    "Override Hours Spent", "Archive - Live URL", "Archive - Code URL", "Country", "GitHub Username",
+    "Repo - Star Count", "Screenshot"
+  ].freeze
+  SYNCED_COLUMNS = %i[
+    ysws email approved_at playable_url code_url description hours_spent hours_spent_actual
+    archived_demo archived_repo country github_username github_stars screenshot_url
+  ].freeze
+  # blank airtable fields keep the value we already have
+  ON_DUPLICATE = Arel.sql(
+    (SYNCED_COLUMNS.map { |column| "#{column} = COALESCE(excluded.#{column}, ysws_project_entries.#{column})" } +
+      [ "deleted_at = NULL", "updated_at = excluded.updated_at" ]).join(", ")
+  )
 
-  # Prevents duplicate jobs from running concurrently.
-  def self.perform_later(*args)
-    return if SolidQueue::Job.where(class_name: name, finished_at: nil).exists?
-    super
-  end
-
-  # Syncs approved projects from Airtable to the database.
   def perform
     if should_skip_run?
       Rails.logger.info "[AirtableJob] Skipping sync (slow_down_sync_job enabled, last run was < #{SLOW_INTERVAL.inspect} ago)"
       return
     end
 
-    Rails.logger.info "[AirtableJob] Starting sync..."
+    started_at = Time.current.floor(6)
+    synced = 0
 
-    all_records = HackclubAirtable.records("Approved Projects")
+    HackclubAirtable.each_page("Approved Projects", fields: FIELDS) do |records|
+      rows = records.map { |record| map_record(record).merge(created_at: started_at, updated_at: started_at) }
+      next if rows.empty?
 
-    created = 0
-    updated = 0
-    failed = 0
-    batch_count = 0
-    synced_ids = Set.new
-
-    # DEV ONLY: Filter to projects from last 3 months for testing
-    if Rails.env.development?
-      three_months_ago = 3.months.ago
-      all_records = all_records.select do |r|
-        approved_at = r["fields"]&.dig("Approved At") || r["Approved At"]
-        approved_at.present? && Time.parse(approved_at) >= three_months_ago
-      rescue ArgumentError
-        false
-      end
+      YswsProjectEntry.upsert_all(rows, unique_by: :airtable_id, on_duplicate: ON_DUPLICATE, record_timestamps: false)
+      synced += rows.size
     end
 
-    Rails.logger.info "[AirtableJob] Fetched #{all_records.size} records from Airtable"
+    deleted = synced.zero? ? 0 : YswsProjectEntry.active.where(updated_at: ...started_at).update_all(deleted_at: Time.current)
+    Rails.logger.info "[AirtableJob] Sync complete. Synced: #{synced}, Soft-deleted: #{deleted}"
 
-    all_records.each_slice(BATCH_SIZE) do |batch|
-      batch_count += 1
-      Rails.logger.info "[AirtableJob] Processing batch #{batch_count} (#{batch.size} records)"
-
-      batch.each do |record|
-        attrs = map_record_to_attrs(record)
-        next if attrs[:airtable_id].blank?
-        synced_ids << attrs[:airtable_id]
-
-        entry = YswsProjectEntry.find_or_initialize_by(airtable_id: attrs[:airtable_id])
-        is_new = entry.new_record?
-
-        if entry.update(attrs)
-          if is_new
-            created += 1
-            Rails.logger.info "[AirtableJob] Created new entry: #{attrs[:airtable_id]}"
-          else
-            updated += 1
-          end
-        else
-          failed += 1
-          Rails.logger.error "[AirtableJob] Failed to save #{attrs[:airtable_id]}: #{entry.errors.full_messages.join(', ')}"
-        end
-      rescue ArgumentError => e
-        failed += 1
-        Rails.logger.error "[AirtableJob] Error processing record: #{e.message}"
-      end
-    end
-
-    # Soft-delete records no longer in Airtable (skip in dev because of date filtering)
-    unless Rails.env.development?
-      if synced_ids.empty?
-        Rails.logger.warn "[AirtableJob] No airtable records found, skipping soft deletion..."
-      else
-        Rails.logger.info "[AirtableJob] Soft-deleting entries not in Airtable (#{synced_ids.size} synced IDs)"
-
-        existing_ids = YswsProjectEntry.pluck(:airtable_id, :deleted_at)
-
-        stale_ids = existing_ids.filter_map { |id, deleted_at| id if deleted_at.nil? && !synced_ids.include?(id) }
-        restored_ids = existing_ids.filter_map { |id, deleted_at| id if deleted_at.present? && synced_ids.include?(id) }
-
-        deleted = stale_ids.any? ? YswsProjectEntry.where(airtable_id: stale_ids).update_all(deleted_at: Time.current) : 0
-        restored = restored_ids.any? ? YswsProjectEntry.where(airtable_id: restored_ids).update_all(deleted_at: nil) : 0
-
-        Rails.logger.info "[AirtableJob] Soft-deleted: #{deleted}, Restored: #{restored}"
-      end
-    end
-
-    RefreshYswsEntriesExportJob.perform_later
-
-    # Record successful run time for slow mode check
     Rails.cache.write(CACHE_KEY, Time.current)
-
-    # Check for newly viral projects and notify users
+    RefreshYswsEntriesExportJob.perform_later
     ViralNotificationJob.perform_later
-
-    # Fetch Slack display names for users missing them
     FetchSlackDisplayNamesJob.perform_later
-
-    Rails.logger.info "[AirtableJob] Sync complete. Created: #{created}, Updated: #{updated}, Failed: #{failed}"
   end
 
   private
 
-  # Checks if we should skip this run based on slow_down_sync_job flag.
-  #
-  # @return [Boolean] True if the flag is enabled and last run was < 12 hours ago.
   def should_skip_run?
     return false unless Flipper.enabled?(:slow_down_sync_job)
 
     last_run = Rails.cache.read(CACHE_KEY)
-    return false if last_run.nil?
-
-    Time.current - last_run < SLOW_INTERVAL
+    last_run.present? && last_run.after?(SLOW_INTERVAL.ago)
   end
 
-  # Maps an Airtable record to model attributes.
-  #
-  # @param record [Hash] The Airtable record from HackclubAirtable.
-  # @return [Hash] Attributes hash for YswsProjectEntry.
-  def map_record_to_attrs(record)
-    # Handle both nested fields format and flat format from api2
-    fields = record["fields"] || record
+  def map_record(record)
+    fields = record["fields"]
 
-    hours = presence(fields["Override Hours Spent"]) || presence(fields["Hours Spent"])
-
-    # Extract screenshot URL from Airtable attachment field
-    screenshot = fields["Screenshot"]
-    screenshot_url = screenshot.is_a?(Array) && screenshot.first ? screenshot.first["url"] : nil
-
-    # YSWS Name comes as an array from Airtable lookup, extract first value
-    ysws_name = fields["YSWS Name - Lookup"]
-    ysws_name = ysws_name.first if ysws_name.is_a?(Array)
-
-    attrs = {
-      airtable_id: record["id"] || record["airtable_id"],
-      ysws: ysws_name,
+    {
+      airtable_id: record["id"],
+      ysws: Array(fields["YSWS Name - Lookup"]).first,
       email: fields["Email"],
       approved_at: fields["Approved At"],
       playable_url: fields["Playable URL"],
       code_url: fields["Code URL"],
-      description: presence(fields["Description"]),
-      hours_spent: hours,
+      description: fields["Description"].to_s.strip.presence,
+      hours_spent: fields["Override Hours Spent"].presence || fields["Hours Spent"].presence,
       hours_spent_actual: fields["Override Hours Spent"],
       archived_demo: fields["Archive - Live URL"],
       archived_repo: fields["Archive - Code URL"],
       country: fields["Country"],
       github_username: fields["GitHub Username"],
       github_stars: fields["Repo - Star Count"]&.to_i,
-      screenshot_url: screenshot_url
-    }
-
-    # Sanitize all string values to remove null bytes
-    attrs.transform_values { |v| sanitize_string(v) }.compact
-  end
-
-  # Returns nil for blank strings and sanitizes null bytes.
-  #
-  # @param value [String, nil] The value to check.
-  # @return [String, nil] The value or nil if blank.
-  def presence(value)
-    sanitize_string(value.to_s.strip).presence
-  end
-
-  # Removes null bytes from strings (PostgreSQL doesn't allow them).
-  #
-  # @param value [String, nil] The value to sanitize.
-  # @return [String, nil] The sanitized value.
-  def sanitize_string(value)
-    return value unless value.is_a?(String)
-
-    value.delete("\x00")
+      screenshot_url: HackclubAirtable.screenshot_url(record)
+    }.transform_values { |value| value.is_a?(String) ? value.delete("\x00") : value }
   end
 end

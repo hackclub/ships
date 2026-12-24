@@ -54,6 +54,10 @@ class YswsEntriesExport
     io.string
   end
 
+  def hours(row)
+    (row[:hours_spent_actual] || row[:hours_spent])&.to_f&.round
+  end
+
   def serialize(row, user)
     {
       id: row[:airtable_id],
@@ -64,7 +68,7 @@ class YswsEntriesExport
       demo_url: row[:playable_url] || "null",
       description: row[:description] || "null",
       github_username: row[:github_username] || "null",
-      hours: (row[:hours_spent_actual] || row[:hours_spent])&.to_f&.round || "null",
+      hours: hours(row) || "null",
       screenshot_url: row[:screenshot_url] || "null",
       github_stars: row[:github_stars] || 0,
       display_name: user&.display_name || "null",

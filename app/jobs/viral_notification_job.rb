@@ -1,6 +1,8 @@
 class ViralNotificationJob < ApplicationJob
   queue_as :default
 
+  MAX_PREVIEWS = 15
+
   # Checks for projects with >5 stars that have mentions and notifies their owners.
   def perform
     slack_token = Rails.application.credentials.dig(:slack, :bot_token)
@@ -9,30 +11,12 @@ class ViralNotificationJob < ApplicationJob
       return
     end
 
-    # Find projects with >5 stars that haven't been notified yet
-    # and belong to users who exist on the platform
-    eligible_entries = YswsProjectEntry
-      .where("github_stars > 5")
-      .where(viral_notified: false)
+    entries = YswsProjectEntry.where("github_stars > 5").where(viral_notified: false)
+    users = User.where(email: entries.select(:email)).index_by(&:email)
 
-    Rails.logger.info "[ViralNotificationJob] Found #{eligible_entries.count} eligible projects"
-
-    eligible_entries.find_each do |entry|
-      # Check if user exists on the platform
-      user = User.find_by(email: entry.email)
-      unless user
-        Rails.logger.info "[ViralNotificationJob] User not on platform: #{entry.email}, skipping"
-        next
-      end
-
-      # Fetch mentions from Airtable
-      mentions_data = fetch_mentions(entry)
-
-      if mentions_data[:mentions].any?
-        notify_user(entry, user, mentions_data, slack_token)
-      else
-        Rails.logger.info "[ViralNotificationJob] No mentions for #{entry.name}, skipping notification"
-      end
+    entries.where(email: users.keys).find_each do |entry|
+      mentions = ProjectMentions.for(entry)
+      notify_user(entry, users[entry.email], mentions, slack_token) if mentions[:mentions].any?
 
       # Mark as notified regardless (so we don't keep checking)
       entry.update_column(:viral_notified, true)
@@ -42,46 +26,6 @@ class ViralNotificationJob < ApplicationJob
   end
 
   private
-
-  # Fetches project mentions from Airtable.
-  #
-  # @param entry [YswsProjectEntry] The project entry.
-  # @return [Hash] Hash containing mentions array and total engagement.
-  def fetch_mentions(entry)
-    record = HackclubAirtable.find("Approved Projects", entry.airtable_id)
-    return { mentions: [], total_engagement: 0 } unless record
-
-    fields = record["fields"] || record
-    search_ids = fields["YSWS Project Mentions - Searches"] || []
-    return { mentions: [], total_engagement: 0 } if search_ids.empty?
-
-    # Fetch all mentions directly from YSWS Project Mentions table
-    all_mentions = HackclubAirtable.records("YSWS Project Mentions")
-
-    # Filter mentions that belong to this project's searches
-    found_mentions = all_mentions.select do |mention|
-      mention_fields = mention["fields"] || mention
-      project_ref = mention_fields["YSWS Approved Project"]
-      project_ref.is_a?(Array) && project_ref.include?(entry.airtable_id)
-    end
-
-    # Extract relevant fields
-    found_mentions = found_mentions.map do |mention|
-      mention_fields = mention["fields"] || mention
-      {
-        "Source" => mention_fields["Source"],
-        "Date" => mention_fields["Date"],
-        "Headline" => mention_fields["Headline"],
-        "URL" => mention_fields["URL"],
-        "Engagement Count" => mention_fields["Engagement Count"]
-      }
-    end
-
-    {
-      mentions: found_mentions,
-      total_engagement: found_mentions.sum { |m| m["Engagement Count"].to_i }
-    }
-  end
 
   # Sends a Slack DM to the project owner with their mentions.
   #
@@ -134,8 +78,7 @@ class ViralNotificationJob < ApplicationJob
       ""
     ].compact
 
-    # Add up to 15 mention previews
-    mentions.first(15).each do |mention|
+    mentions.first(MAX_PREVIEWS).each do |mention|
       source = mention["Source"] || "Unknown"
       headline = mention["Headline"]&.truncate(60) || "No headline"
       url = mention["URL"]
@@ -147,9 +90,10 @@ class ViralNotificationJob < ApplicationJob
       end
     end
 
-    if mentions.count > 5
+    remaining = mentions.count - MAX_PREVIEWS
+    if remaining.positive?
       lines << ""
-      lines << "_...and #{mentions.count - 5} more mention#{mentions.count - 5 == 1 ? '' : 's'}_"
+      lines << "_...and #{remaining} more mention#{remaining == 1 ? '' : 's'}_"
     end
 
     lines << ""

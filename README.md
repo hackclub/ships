@@ -97,17 +97,14 @@ app/
 
 ### Data Flow
 
-1. `AirtableJob` syncs projects from Hack Club's Airtable via api2.hackclub.com
+1. `AirtableJob` syncs projects from Hack Club's Airtable
 2. Projects stored in `ysws_project_entries` table
 3. Users authenticate via Hack Club OAuth
 4. Dashboard shows projects matching user's email
 
 ## Deployment
 
-Deployed via Docker on Coolify. See `Dockerfile` and `docker-compose.yml`.
-
-Persistent storage required for:
-- `/rails/storage` (Active Storage files)
+Pushes to `main` deploy to Orchard using the `Dockerfile`. Background jobs run inside Puma when `SOLID_QUEUE_IN_PUMA` is set.
 
 ## License
 

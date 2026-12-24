@@ -62,50 +62,24 @@ function updateImageContainer(containerId: string, imageUrl: string | null) {
 }
 
 // Cache expiry time in milliseconds (1 hour)
+const CACHE_KEY = "globe";
 const CACHE_EXPIRY_MS = 60 * 60 * 1000;
 
 async function loadShips() {
     loadingProgressDisplay.textContent = "Loading ships";
 
-    // Check cache with expiry
-    const cachedData = await localforage.getItem("ships_cache") as { data: string; timestamp: number } | null;
-    if (cachedData && (Date.now() - cachedData.timestamp) < CACHE_EXPIRY_MS) {
-        loadingLine.style.strokeDashoffset = "0px";
-        return JSON.parse(cachedData.data);
+    let cached = await localforage.getItem(CACHE_KEY) as { ships: any[]; timestamp: number } | null;
+    if (!cached || Date.now() - cached.timestamp >= CACHE_EXPIRY_MS) {
+        const response = await fetch("/globe.json");
+        if (!response.ok) throw new Error(`Failed to load ships: ${response.status}`);
+
+        cached = { ships: await response.json(), timestamp: Date.now() };
+        await localforage.setItem(CACHE_KEY, cached);
+        await Promise.all(["ships", "ships_cache"].map((key) => localforage.removeItem(key)));
     }
 
-    const url = "/api/v1/ysws_entries";
-    const response = await fetch(url);
-    if (!response?.body) return;
-
-    const contentLength = response.headers.get("x-length");
-    const total = parseInt(contentLength || "1");
-    const values: number[] = [];
-    const reader = response.body.getReader();
-    let loadedBytes = 0;
-
-    while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-
-        // It may not look like it but this is what peak performance looks like (no, really).
-        for (let i = 0; i < value.length; i++) {
-            values.push(value[i]);
-        }
-
-        loadedBytes += value.byteLength;
-        loadingLine.style.strokeDashoffset = `${(1 - loadedBytes / total) * 1800}px`;
-    }
-
-    const utf8decoder = new TextDecoder("utf-8");
-    const decodedText = utf8decoder.decode(new Uint8Array(values));
-
-    // Store with timestamp for cache expiry
-    await localforage.setItem("ships_cache", { data: decodedText, timestamp: Date.now() });
-    // Clean up old cache key if it exists
-    await localforage.removeItem("ships");
-
-    return JSON.parse(decodedText);
+    loadingLine.style.strokeDashoffset = "0px";
+    return cached.ships;
 }
 
 async function buildScene() {
@@ -200,7 +174,7 @@ async function buildScene() {
     function getShipColor(shipData: any, index: number): THREE.Color {
         const oneMonthAgo = Date.now() / 1000 - 30 * 24 * 60 * 60;
         
-        if (shipData.approved_at && shipData.approved_at !== 'null' && shipData.approved_at > oneMonthAgo) {
+        if (shipData.approved_at > oneMonthAgo) {
             return new THREE.Color(0x00ff00); // Green for recent ships
         }
         
@@ -595,14 +569,10 @@ async function buildScene() {
         // Show details when zoomed in
         if (selectedShipIndex !== null && scrollPos > 0.5) {
             const si = shipsData[selectedShipIndex];
-            let url = si.code_url;
-            try {
-                url = new URL(url).pathname;
-            } catch (e) { }
 
             // Build image HTML - only fetch when ship changes
             let imageHtml = '';
-            if (si.screenshot_url && si.screenshot_url !== 'null' && si.id) {
+            if (si.screenshot) {
                 const imgId = `ship-img-${si.id}`;
                 imageHtml = `<div id="${imgId}" class="ship-image-container"><span class="ship-image-loading">Loading image...</span></div>`;
                 
@@ -615,7 +585,7 @@ async function buildScene() {
 
             // Extract project name from code_url if available
             let projectName = si.ysws;
-            if (si.code_url && si.code_url !== 'null') {
+            if (si.code_url) {
                 const match = si.code_url.match(/github\.com\/[^/]+\/([^/?#]+)/);
                 if (match) {
                     projectName = match[1].replace(/\.git$/, '');
@@ -624,14 +594,14 @@ async function buildScene() {
 
             document.getElementById("details")!.innerHTML = `
 ${imageHtml}
-<span style="font-size: 1.2em; font-weight: bold;">${projectName}</span>
-<span style="font-size: 0.8em; color: #888;"> (${si.ysws})</span>
+<span style="font-size: 1.2em; font-weight: bold;">${Utils.escapeHtml(projectName)}</span>
+<span style="font-size: 0.8em; color: #888;"> (${Utils.escapeHtml(si.ysws)})</span>
 <br />
-<span>${si.description ? si.description.slice(0, 100) + (si.description.length > 100 ? '...' : '') : ''}</span>
+<span>${Utils.escapeHtml(si.description)}</span>
 <br />
-<span>${si.code_url && si.code_url !== 'null' ? `<a href="${si.code_url}" target="_blank">Repo</a>` : ''}${si.code_url && si.code_url !== 'null' && si.demo_url && si.demo_url !== 'null' ? ' - ' : ''}${si.demo_url && si.demo_url !== 'null' ? `<a href="${si.demo_url}" target="_blank">Demo</a>` : ''}</span>
+<span>${[Utils.externalLink(si.code_url, "Repo"), Utils.externalLink(si.demo_url, "Demo")].filter(Boolean).join(" - ")}</span>
 <br />
-<span>${si.country && si.country !== 'null' ? `From ${si.country}.` : ""}${si.hours && si.hours !== 'null' ? ` Took ${si.hours} hours.` : ""}</span>
+<span>${si.country ? `From ${Utils.escapeHtml(si.country)}.` : ""}${si.hours ? ` Took ${si.hours} hours.` : ""}</span>
 `;
         } else {
             document.getElementById("details")!.innerHTML = '';
