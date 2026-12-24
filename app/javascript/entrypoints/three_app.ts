@@ -608,7 +608,7 @@ ${imageHtml}
             lastFetchedShipId = null;
         }
 
-        if (shipGeometry && detailedShip) {
+        if (ships && detailedShip) {
             const dummy = new THREE.Object3D();
             const lerpedShipGeometryScale = Utils.lerp(1, 0.2, scrollPos);
 

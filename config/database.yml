@@ -58,6 +58,12 @@ production:
   primary: &production_primary
     <<: *default
     url: <%= ENV["DATABASE_URL"] %>
+    # a killed container never closes its connections, so postgres has to drop them and their locks
+    variables:
+      idle_in_transaction_session_timeout: 5min
+      tcp_keepalives_idle: 60
+      tcp_keepalives_interval: 10
+      tcp_keepalives_count: 6
   cache:
     <<: *production_primary
     migrations_paths: db/cache_migrate
