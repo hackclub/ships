@@ -64,7 +64,7 @@ A project can be shipped more than once. In the last 3 months 2,254 projects hav
 ```
 
 - `github_username_source` is `airtable` or `code_url`. About half of recent entries have no username in Airtable, so we infer it from the repo owner like Otter does. The owner isn't always the author (`hackclub/sprig`), so clients need to know which one they got.
-- `hours` is a float and uses `hours_spent`, which already has the override applied by the sync.
+- `hours` is a float and comes from Airtable's `Hours Spent`, which already includes any override. Airtable sends it as a list when it is the program's default, so the sync unwraps it.
 - `screenshots[].url` is permanent and redirects to a fresh Airtable URL. `?size=small|large|full` picks an Airtable thumbnail. We store attachment metadata, never files.
 - Email, address, coordinates and hours justification are never returned.
 
@@ -265,6 +265,7 @@ Implementation, in `config/initializers/rack_attack.rb`:
 - `cloudflare-rails` makes `req.ip` the visitor's address when the nearest proxy is Cloudflare. Today it changes nothing: on 2026-12-24 none of 158 logged production requests had a Cloudflare address, so our ingress already passes on the real one. It covers us if that changes.
 - Don't add the gem's suggested `!req.cloudflare?` blocklist. Our ingress hides the Cloudflare hop, so that would block everyone.
 - Only exports are cached at Cloudflare. An edge cache would replay one client's rate limit headers to everyone, so everything else uses `ETag` and `Rails.cache`. Exports omit the headers on success.
+- Counters live in memory, because writing them to the database took about 50 ms per request. That assumes one web process: with more, each would count on its own.
 - Rack::Attack is off outside production, so tests need it on with a memory store.
 
 ## Versioning
@@ -274,6 +275,11 @@ Implementation, in `config/initializers/rack_attack.rb`:
 - v1 is frozen when v2 ships. It then sends `Deprecation` and `Link: <...>; rel="successor-version"` headers, and gets a `Sunset` date at least 6 months out once known users have moved.
 - v2 is marked beta until phase 3 is done, and may break before then.
 - `config/openapi/v2.yml` is the source of truth, served at `/api/v2/openapi.json` and rendered at `/docs` with [Scalar](https://scalar.com). API keys are managed at `/api_keys`. Tests validate real responses against it, which keeps the docs from drifting again.
+
+## Speed
+
+- `/stats`, `/programs`, `/status` and the unfiltered timeseries are computed by `RefreshShipStatsJob` after every sync, so no request waits for them.
+- Jobs can run in their own deployment of the same image with `WORKER=1`. It waits for the web app to migrate the database, then runs `bin/jobs`. The web app stops running jobs once `SOLID_QUEUE_IN_PUMA` is removed.
 
 ## Data changes
 

@@ -1,5 +1,7 @@
 # Only enable in production to avoid cache table issues in dev/test.
 Rack::Attack.enabled = Rails.env.production?
+# solid_cache would add database writes to every request. counts are per process, so this assumes one web process
+Rack::Attack.cache.store = ActiveSupport::Cache::MemoryStore.new(size: 16.megabytes)
 
 class Rack::Attack
   throttle("api/ip", limit: 100, period: 1.minute) do |req|

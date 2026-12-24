@@ -1,6 +1,12 @@
 #!/usr/bin/env ruby
 # ruby rather than bash: the hardened runtime image has no shell
 
+# the worker runs the same image, only the web app changes the database
+if ENV["WORKER"]
+  sleep 5 until system("ruby", "bin/rails", "db:abort_if_pending_migrations")
+  exec("ruby", "bin/jobs")
+end
+
 puts "Running database migrations..."
 system("ruby", "bin/rails", "db:prepare", exception: true)
 puts "Database ready!"

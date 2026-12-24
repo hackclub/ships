@@ -4,12 +4,12 @@ module Api
       requires_sync
 
       def index
-        render_data cached("programs") { ShipStats.programs }
+        render_data ShipStats.cached_overview[:programs]
       end
 
       def show
-        program = cached("programs") { ShipStats.programs }.find { |item| item[:id] == params[:id] } || raise(ActiveRecord::RecordNotFound)
-        countries = cached("programs/#{program[:id]}") { ShipStats.countries(YswsProjectEntry.active.where(program_slug: program[:id])) }
+        program = ShipStats.cached_overview[:programs].find { |item| item[:id] == params[:id] } || raise(ActiveRecord::RecordNotFound)
+        countries = ShipStats.cached("programs/#{program[:id]}", expires_in: 15.minutes) { ShipStats.countries(YswsProjectEntry.active.where(program_slug: program[:id])) }
         render_data program.merge(countries: countries)
       end
     end

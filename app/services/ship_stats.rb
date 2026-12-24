@@ -3,7 +3,29 @@ class ShipStats
   HOURS = "COALESCE(SUM(hours_spent), 0)".freeze
   SHIPPERS = "COUNT(DISTINCT LOWER(email))".freeze
 
+  INTERVALS = %w[day week month].freeze
+  # refreshed after every sync, so this only matters when syncs stop
+  EXPIRES_IN = 1.day
+
   class << self
+    # Computes everything that is slow to ask for, so no request has to wait for it.
+    def refresh
+      cached("stats", force: true) { overview }
+      INTERVALS.each { |interval| cached("timeseries/#{interval}", force: true) { timeseries(YswsProjectEntry.active, interval) } }
+    end
+
+    def cached(name, expires_in: EXPIRES_IN, **options, &)
+      Rails.cache.fetch("v2/#{name}", expires_in: expires_in, **options, &)
+    end
+
+    def cached_overview
+      cached("stats") { overview }
+    end
+
+    def overview
+      { totals: totals, programs: programs, countries: countries }
+    end
+
     def totals(scope = YswsProjectEntry.active)
       ships, hours, stars, shippers, programs, countries = scope.pick(Arel.sql(
         "#{SHIPS}, #{HOURS}, COALESCE(SUM(github_stars), 0), #{SHIPPERS}, COUNT(DISTINCT program_slug), COUNT(DISTINCT country_code)"

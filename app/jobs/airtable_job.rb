@@ -21,6 +21,7 @@ class AirtableJob < ApplicationJob
 
     Rails.cache.write(CACHE_KEY, Time.current)
     SyncState.finish("full", started_at) unless synced.zero?
+    RefreshShipStatsJob.perform_later
     RefreshYswsEntriesExportJob.perform_later
     ShipEventsJob.set(wait: ShipEventsJob::DELAY).perform_later
     ViralNotificationJob.perform_later

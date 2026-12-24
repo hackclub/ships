@@ -14,8 +14,8 @@ class AirtableJobTest < ActiveJob::TestCase
 
   test "syncs every page and soft-deletes what is missing" do
     requests = with_airtable(
-      [ 200, { records: [ record("rec1", "YSWS Name - Lookup" => [ "New" ], "Hours Spent" => 2.5, "Override Hours Spent" => 4) ], offset: "next" } ],
-      [ 200, { records: [ record("rec3"), record("rec4", "Description" => " a\u0000b ", "Screenshot" => [ { url: "https://x/1" } ]) ] } ]
+      [ 200, { records: [ record("rec1", "YSWS Name - Lookup" => [ "New" ], "Hours Spent" => 4, "Override Hours Spent" => 4) ], offset: "next" } ],
+      [ 200, { records: [ record("rec3"), record("rec4", "Hours Spent" => [ 1.5 ], "Description" => " a\u0000b ", "Screenshot" => [ { url: "https://x/1" } ]) ] } ]
     ) { AirtableJob.perform_now }
 
     assert_includes requests.last.query, "offset=next"
@@ -24,8 +24,9 @@ class AirtableJobTest < ActiveJob::TestCase
     assert @gone.reload.deleted_at
     assert_nil @back.reload.deleted_at
     created = YswsProjectEntry.find_by!(airtable_id: "rec4")
-    assert_equal [ "ab", "https://x/1" ], [ created.description, created.screenshot_url ]
+    assert_equal [ "ab", "https://x/1", 1.5, nil ], [ created.description, created.screenshot_url, created.hours_spent, created.hours_spent_actual ]
     assert_enqueued_with(job: RefreshYswsEntriesExportJob)
+    assert_enqueued_with(job: RefreshShipStatsJob)
   end
 
   test "deletes nothing when a page fails" do

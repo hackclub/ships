@@ -67,6 +67,19 @@ class Api::V2::DiscoveryTest < ActionDispatch::IntegrationTest
     assert_equal [ true, 3 ], api(:get, "/status").values_at("ready", "ships")
   end
 
+  test "stats are ready before anyone asks" do
+    original, Rails.cache = Rails.cache, ActiveSupport::Cache::MemoryStore.new
+    RefreshShipStatsJob.perform_now
+    assert_queries_match(/ysws_project_entries/, count: 0) { %w[/stats /programs /stats/timeseries /status].each { |path| api(:get, path) } }
+
+    create_ship("rec9")
+    assert_equal 2, api(:get, "/status")["ships"]
+    RefreshShipStatsJob.perform_now
+    assert_equal [ 3, 3 ], [ api(:get, "/status")["ships"], api(:get, "/stats")["totals"]["ships"] ]
+  ensure
+    Rails.cache = original
+  end
+
   test "fines" do
     Fine.create!(transaction_id: "txn_1", amount_cents: 1000, memo: "Transfer from YSWS - High Seas", date: Time.current.utc.to_date, program_slug: "high-seas", program_name: "High Seas")
     Fine.create!(transaction_id: "txn_2", amount_cents: -500, memo: "Transfer from Fines to someone", date: Date.new(2026, 1, 1))

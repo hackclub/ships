@@ -65,8 +65,9 @@ class ShipSync
         playable_url: fields["Playable URL"],
         code_url: fields["Code URL"],
         description: fields["Description"].to_s.strip.presence,
-        hours_spent: fields["Override Hours Spent"].presence || fields["Hours Spent"].presence,
-        hours_spent_actual: fields["Override Hours Spent"],
+        # already includes the override, and is a list when it comes from the program's default
+        hours_spent: Array(fields["Hours Spent"]).first,
+        hours_spent_actual: Array(fields["Override Hours Spent"]).first,
         archived_demo: fields["Archive - Live URL"],
         archived_repo: fields["Archive - Code URL"],
         country: fields["Country"],

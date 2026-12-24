@@ -106,10 +106,6 @@ module Api
         choices.include?(value) ? value : invalid(name, "#{name} must be #{choices.to_sentence(two_words_connector: " or ", last_word_connector: " or ")}")
       end
 
-      def cached(name, &)
-        Rails.cache.fetch("v2/#{name}", expires_in: 15.minutes, &)
-      end
-
       # Renders one page of a scope, continuing after the last row of the previous one. Blank values sort last.
       def render_page(scope, column, order, &serialize)
         limit = number_param(:limit, DEFAULT_LIMIT, 1..MAX_LIMIT)

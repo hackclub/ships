@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_24_160100) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_24_180000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -328,6 +328,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_24_160100) do
     t.bigserial "change_seq", null: false
     t.virtual "search_vector", type: :tsvector, as: "(((setweight(to_tsvector('english'::regconfig, regexp_replace((COALESCE(repo_name, ''::character varying))::text, '[-_.]+'::text, ' '::text, 'g'::text)), 'A'::\"char\") || setweight(to_tsvector('english'::regconfig, (COALESCE(ysws, ''::character varying))::text), 'B'::\"char\")) || setweight(to_tsvector('english'::regconfig, (COALESCE(github_login, ''::character varying))::text), 'B'::\"char\")) || setweight(to_tsvector('english'::regconfig, COALESCE(description, ''::text)), 'C'::\"char\"))", stored: true
     t.index ["airtable_id"], name: "index_ysws_project_entries_on_airtable_id", unique: true
+    t.index ["approved_at", "id"], name: "index_ysws_project_entries_on_newest", order: { approved_at: "DESC NULLS LAST", id: :desc }, where: "(deleted_at IS NULL)"
     t.index ["approved_at"], name: "index_ysws_project_entries_on_approved_at"
     t.index ["canonical_code_url"], name: "index_ysws_project_entries_on_canonical_code_url", using: :hash
     t.index ["change_seq"], name: "index_ysws_project_entries_on_change_seq", unique: true
