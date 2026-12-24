@@ -1,62 +1,52 @@
-<%= render "shared/sidebar" %>
+<% content_for :title, "Your projects" %>
 
-<main class="main-content">
-  <h1>Dashboard</h1>
-  <p>Welcome, <%= current_user.display_name %>!</p>
-  <br />
-  <div class="card-grid">
-  <% @users_entries.each do |entry| %>
-    <%= card do %>
-      <%= card_header do %>
-        <%= card_title entry.name || entry.ysws || "Project" %>
-        <% if entry.name && entry.ysws %>
-          <span class="card-subtitle"><%= entry.ysws %></span>
-        <% end %>
+<main class="page">
+  <div class="page-head">
+    <div>
+      <h1>Your projects</h1>
+      <% if @users_entries.any? %>
+        <p class="lede">
+          <%= current_user.display_name %>, you've shipped <%= pluralize(@users_entries.size, "project") %>
+          and spent <%= pluralize(number_with_delimiter(@users_entries.sum { |entry| entry.hours_spent.to_f }.round), "hour") %> building.
+        </p>
+      <% else %>
+        <p class="lede">Nothing here yet. Projects show up after a Hack Club program approves them for <%= current_user.email %>.</p>
       <% end %>
-      <%= card_body do %>
-        <% if (screenshot = cached_screenshot_url(entry)) %>
-          <div class="card-screenshot">
-            <%= image_tag screenshot, alt: "#{entry.name || entry.ysws} screenshot", loading: "lazy" %>
+    </div>
+  </div>
+
+  <div class="projects">
+    <% @users_entries.each do |entry| %>
+      <article class="project">
+        <%= render "projects/image", entry: entry %>
+        <div>
+          <h2><%= project_name(entry) %></h2>
+          <p class="muted">
+            <%= [ project_program(entry), (pluralize(entry.hours_spent.to_f.round, "hour") if entry.hours_spent) ].compact.join(", ") %>
+          </p>
+        </div>
+        <% if entry.description.present? %><p class="project-description"><%= entry.description %></p><% end %>
+        <% if entry.approved_at %>
+          <p class="muted">Approved <%= entry.approved_at.strftime("%b %-d, %Y") %></p>
+        <% else %>
+          <p class="project-pending">Waiting for approval</p>
+        <% end %>
+        <div class="actions">
+          <%= new_tab_link "Demo", safe_external_url(entry.playable_url) || entry.demo_url, class: "button" %>
+          <%= new_tab_link "Code", entry.code_url, class: "button" %>
+          <% if entry.viral? %>
+            <%= link_to "#{number_with_delimiter(entry.github_stars)} stars, see mentions", fetch_virality_path(entry) %>
+          <% elsif entry.github_stars.to_i.positive? %>
+            <span class="muted"><%= pluralize(entry.github_stars, "star") %></span>
+          <% end %>
+        </div>
+        <% if safe_external_url(entry.archived_demo) || safe_external_url(entry.archived_repo) %>
+          <div class="actions">
+            <%= new_tab_link "Archived demo", entry.archived_demo %>
+            <%= new_tab_link "Archived code", entry.archived_repo %>
           </div>
         <% end %>
-        <p class="card-description"><%= truncate(entry.description, length: 150) %></p>
-        <div class="card-meta">
-          <% if entry.hours_spent.present? %>
-            <span class="meta-item">⏱️ <%= entry.hours_spent.to_f.round %> hrs</span>
-          <% end %>
-          <% if entry.country.present? %>
-            <span class="meta-item">📍 <%= entry.country %></span>
-          <% end %>
-          <% if entry.approved_at.present? %>
-            <span class="meta-item status-approved">✅ Approved</span>
-          <% else %>
-            <span class="meta-item status-pending">⏳ Pending</span>
-          <% end %>
-        </div>
-      <% end %>
-      <%= card_footer do %>
-        <div class="card-actions">
-          <% if (demo = safe_external_url(entry.playable_url) || safe_external_url(entry.demo_url)) %>
-            <%= link_to "🌐 Demo", demo, class: "btn btn-primary", target: "_blank", rel: "noopener noreferrer" %>
-          <% end %>
-          <% if (code = safe_external_url(entry.code_url)) %>
-            <%= link_to "💻 Code", code, class: "btn btn-secondary", target: "_blank", rel: "noopener noreferrer" %>
-          <% end %>
-          <% if (archived_demo = safe_external_url(entry.archived_demo)) %>
-            <%= link_to "📦 Archived Demo", archived_demo, class: "btn btn-secondary", target: "_blank", rel: "noopener noreferrer" %>
-          <% end %>
-          <% if (archived_repo = safe_external_url(entry.archived_repo)) %>
-            <%= link_to "📦 Archived Repo", archived_repo, class: "btn btn-secondary", target: "_blank", rel: "noopener noreferrer" %>
-          <% end %>
-          <% if entry.viral? %>
-            <%= link_to "📈 Virality Stats", fetch_virality_path(entry), class: "btn btn-accent", target: "_blank" %>
-          <% end %>
-          <% if entry.github_stars.present? %>
-            <span class="meta-item">⭐ <%= entry.github_stars %> stars</span>
-          <% end %>
-        </div>
-      <% end %>
+      </article>
     <% end %>
-  <% end %>
   </div>
 </main>

@@ -1,0 +1,6 @@
+<div class="project-image">
+  <%= signal_flags(project_name(entry)) %>
+  <% if (screenshot = cached_screenshot_url(entry)) %>
+    <%= image_tag screenshot, alt: "Screenshot of #{project_name(entry)}", loading: "lazy", onerror: "this.remove()" %>
+  <% end %>
+</div>

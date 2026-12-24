@@ -15,7 +15,7 @@ class AdminController < ApplicationController
     Rails.logger.info "[ADMIN] #{real_current_user.email} started impersonating #{user.email}"
     session[:impersonated_user_id] = user.id
     session.delete(:impersonated_email)
-    redirect_to dash_path, notice: "Now viewing as #{user.display_name}"
+    redirect_to dash_path
   end
 
   # Impersonates by email (creates user if not found).
@@ -34,7 +34,7 @@ class AdminController < ApplicationController
 
     Rails.logger.info "[ADMIN] #{real_current_user.email} started impersonating #{user.email}"
     session[:impersonated_user_id] = user.id
-    redirect_to dash_path, notice: "Now viewing as #{email}"
+    redirect_to dash_path
   end
 
   # Stops impersonating and returns to admin view.

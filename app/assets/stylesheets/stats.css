@@ -1,0 +1,33 @@
+.total {
+  max-width: 20ch;
+  font-size: clamp(2.25rem, 7vw, 4.5rem);
+  line-height: 1.02;
+  letter-spacing: -0.035em;
+}
+
+.tally li {
+  padding: 0.5rem 0;
+}
+
+.tally-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.tally-row > :first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.tally-bar {
+  height: 4px;
+  margin-top: 0.25rem;
+  background: linear-gradient(var(--sea) 0 0) left / var(--share) 100% no-repeat;
+}
+
+.tally summary {
+  padding: 0.75rem 0;
+  color: var(--sea);
+  cursor: pointer;
+}

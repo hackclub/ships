@@ -1,45 +1,34 @@
 <!DOCTYPE html>
-<html data-theme="<%= controller_name == 'admin' ? 'dark' : 'light' %>">
+<html lang="en">
   <head>
-    <title><%= content_for(:title) || "Ships" %></title>
+    <title><%= [ content_for(:title), "Ships" ].compact_blank.join(" | ") %></title>
     <meta name="viewport" content="width=device-width,initial-scale=1">
-    <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="theme-color" content="#0b2142">
     <%= csrf_meta_tags %>
     <%= csp_meta_tag %>
-
-    <%= yield :head %>
-
-    <%# Enable PWA manifest for installable apps (make sure to enable in config/routes.rb too!) %>
-    <%#= tag.link rel: "manifest", href: pwa_manifest_path(format: :json) %>
 
     <link rel="icon" href="/icon.png" type="image/png">
     <link rel="icon" href="/icon.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="/icon.png">
+    <link rel="preload" href="https://assets.hackclub.com/fonts/Phantom_Sans_0.7/Regular.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="https://assets.hackclub.com/fonts/Phantom_Sans_0.7/Bold.woff2" as="font" type="font/woff2" crossorigin>
 
     <%= javascript_importmap_tags %>
     <%= vite_client_tag %>
-    <%= vite_stylesheet_tag 'application', "data-turbo-track": "reload" %>
-    <%= vite_javascript_tag 'application' %>
-    <!--
-      If using a TypeScript entrypoint file:
-        vite_typescript_tag 'application'
-
-      If using a .jsx or .tsx entrypoint, add the extension:
-        vite_javascript_tag 'application.jsx'
-
-      Visit the guide for more information: https://vite-ruby.netlify.app/guide/rails
-    -->
-
+    <%= vite_stylesheet_tag "application", "data-turbo-track": "reload" %>
+    <%= yield :head %>
   </head>
 
-  <body>
+  <body class="<%= controller_name %>">
     <% if impersonating? %>
-      <div class="impersonate-banner">
-        <span style="margin-left: 5rem;">👤 Viewing as <strong><%= current_user.display_name %></strong></span>
-        <%= button_to "Stop Impersonating", admin_stop_impersonating_path, method: :delete, class: "btn btn-xs btn-ghost" %>
+      <div class="notice notice-viewing">
+        <span>Viewing as <strong><%= current_user.display_name %></strong></span>
+        <%= button_to "Stop viewing", admin_stop_impersonating_path, method: :delete, class: "button", data: { turbo: false } %>
       </div>
     <% end %>
+    <%= render "shared/topbar" %>
+    <% if notice.present? %><p class="notice" role="status"><%= notice %></p><% end %>
+    <% if alert.present? %><p class="notice notice-alert" role="alert"><%= alert %></p><% end %>
     <%= yield %>
   </body>
 </html>

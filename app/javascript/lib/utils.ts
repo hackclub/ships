@@ -33,7 +33,7 @@ export class PickHelper {
     }
     pick(
         normalizedPosition: THREE.Vector2,
-        scene: THREE.Scene,
+        object: THREE.Object3D,
         camera: THREE.Camera,
     ) {
         // restore the color if there is a picked object
@@ -45,7 +45,7 @@ export class PickHelper {
         // cast a ray through the frustum
         this.raycaster.setFromCamera(normalizedPosition, camera);
         // get the list of objects the ray intersected
-        const intersectedObjects = this.raycaster.intersectObjects(scene.children);
+        const intersectedObjects = this.raycaster.intersectObject(object, false);
         return intersectedObjects;
     }
 }

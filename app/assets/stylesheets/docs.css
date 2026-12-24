@@ -1,0 +1,56 @@
+.access {
+  display: grid;
+  gap: 1rem;
+  max-width: 48rem;
+  margin-bottom: 3.5rem;
+  padding: 1.5rem;
+  border-radius: 6px;
+  background: var(--raised);
+}
+
+.access .button:not(.button-primary) {
+  background: var(--line);
+}
+
+.endpoint {
+  padding: 2.5rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.endpoint h2 code {
+  font-size: 1.25rem;
+}
+
+.endpoint > p {
+  margin: 0.5rem 0 1.25rem;
+}
+
+.endpoint table {
+  max-width: 56rem;
+  margin-bottom: 1.25rem;
+}
+
+.admin-tools {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr));
+  gap: 3rem 4rem;
+}
+
+.admin-tools h2,
+.admin-search {
+  margin-bottom: 1.25rem;
+}
+
+.admin-tools li {
+  padding: 1rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.admin-tools form {
+  display: inline-block;
+  margin-top: 0.5rem;
+}
+
+.admin-search {
+  max-width: 40rem;
+}

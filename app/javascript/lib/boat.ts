@@ -1,0 +1,80 @@
+import * as THREE from "three";
+import { seaUniforms } from "./sea";
+
+export const BOAT_SCALE = 0.01;
+const DRAFT = 0.2;
+
+export function prepareBoatGeometry(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
+    return geometry.scale(BOAT_SCALE, BOAT_SCALE, BOAT_SCALE).translate(0, -DRAFT * BOAT_SCALE, 0);
+}
+
+/** Paints the boat by position on the model, since it has no textures. The material colour is the hull paint. */
+export function boatMaterial(noise: string): THREE.MeshStandardMaterial {
+    const material = new THREE.MeshStandardMaterial({ roughness: 0.6 });
+
+    material.onBeforeCompile = (shader) => {
+        shader.uniforms.closeUp = seaUniforms.closeUp;
+        shader.vertexShader = shader.vertexShader
+            .replace("#include <common>", "#include <common>\nvarying vec3 vBoat;\nvarying vec3 vBoatNormal;")
+            .replace(
+                "#include <begin_vertex>",
+                `#include <begin_vertex>
+        vBoat = position / ${BOAT_SCALE.toFixed(4)} + vec3(0.0, ${DRAFT.toFixed(4)}, 0.0);
+        vBoatNormal = normal;`,
+            );
+
+        shader.fragmentShader = shader.fragmentShader
+            .replace(
+                "#include <common>",
+                `#include <common>
+        ${noise}
+        varying vec3 vBoat;
+        varying vec3 vBoatNormal;
+        uniform float closeUp;
+        float boatRoughness;
+
+        vec3 wood(vec3 color, vec3 p) {
+          float plank = floor(p.z / 0.085);
+          float gap = smoothstep(0.0, 0.1, abs(fract(p.z / 0.085) - 0.5) * 2.0 - 0.88);
+          float grain = noise(vec2(p.x * 5.0 + plank * 7.0, p.z * 90.0));
+          return color * (0.72 + 0.3 * grain + 0.18 * hash(plank + 40.0)) * (1.0 - 0.65 * gap);
+        }
+
+        vec3 paintBoat(vec3 hull, vec3 p, vec3 n) {
+          float grime = noise(p.xy * vec2(9.0, 2.5)) * 0.5 + noise(p.zy * 21.0) * 0.5;
+          bool cabin = p.x > -0.36 && p.x < 0.6 && abs(p.z) < 0.385 && p.y > 0.37;
+          bool inside = p.y > 0.3 && dot(n.xz, p.xz - vec2(0.1, 0.0)) < 0.0;
+          boatRoughness = 0.45;
+
+          if (p.y > 1.69 && p.x < 0.1) {
+            boatRoughness = 0.5;
+            return p.y > 1.9 ? vec3(0.02) : vec3(0.45, 0.04, 0.03);
+          }
+          if (p.y > 1.5 || (p.y > 1.38 && !cabin)) return vec3(0.055, 0.075, 0.09) * (0.8 + 0.4 * grime);
+          if (cabin) return vec3(0.80, 0.77, 0.68) * (0.82 + 0.22 * grime);
+
+          boatRoughness = 0.75;
+          if (p.x < -0.28 && p.x > -0.78 && abs(p.z) < 0.27 && p.y > 0.37) return wood(vec3(0.20, 0.085, 0.035), p);
+          if (n.y > 0.75 && p.y < 0.4) return wood(vec3(0.42, 0.24, 0.115), p);
+          if (n.y > 0.6) return vec3(0.25, 0.10, 0.04) * (0.75 + 0.4 * grime);
+          if (p.x > -1.1 && p.x < 0.3 && abs(p.z) < 0.4 && p.y > 0.33) return vec3(0.16, 0.09, 0.05) * (0.7 + 0.5 * grime);
+          if (inside) return vec3(0.62, 0.58, 0.49) * (0.75 + 0.3 * grime);
+
+          boatRoughness = 0.4;
+          if (p.y < 0.27) return vec3(0.30, 0.035, 0.025) * (0.6 + 0.5 * grime);
+          if (p.y < 0.31) return vec3(0.75);
+          return hull * (0.8 + 0.25 * grime) * mix(0.75, 1.0, smoothstep(0.3, 0.5, p.y));
+        }`,
+            )
+            .replace(
+                "#include <color_fragment>",
+                `#include <color_fragment>
+        // from space a boat is a few pixels wide, so its status colour has to carry
+        vec3 paint = paintBoat(diffuseColor.rgb, vBoat, normalize(vBoatNormal));
+        diffuseColor.rgb = mix(mix(paint, diffuseColor.rgb * 1.3, 0.75), paint, closeUp);`,
+            )
+            .replace("#include <roughnessmap_fragment>", "float roughnessFactor = boatRoughness;");
+    };
+
+    return material;
+}

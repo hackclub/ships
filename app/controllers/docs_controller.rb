@@ -9,7 +9,7 @@ class DocsController < ApplicationController
   # Regenerates the current user's API key.
   def regenerate_api_key
     current_user.regenerate_api_key!
-    redirect_to docs_path, notice: "API key regenerated successfully."
+    redirect_to docs_path, notice: "API key replaced."
   end
 
   private

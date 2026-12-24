@@ -1,149 +1,7 @@
 import * as THREE from "three";
+import { patchHidesPlanet, seaShading } from "./sea";
 
-const water = `
-  // "Wind Waker Ocean" by @Polyflare (29/1/15)
-  // License: Creative Commons Attribution 4.0 International
-  // Modified for flat texture mapping on a sphere
-
-  //-----------------------------------------------------------------------------
-  // User settings
-
-  // 0 = Do not distort the water texture
-  // 1 = Apply lateral distortion to the water texture
-#define DISTORT_WATER 1
-
-  // 0 = Antialias the water texture
-  // 1 = Do not antialias the water texture
-#define FAST_CIRCLES 1
-
-  //-----------------------------------------------------------------------------
-
-#define WATER_COL vec3(0.0, 0.4453, 0.7305)
-#define WATER2_COL vec3(0.0, 0.4180, 0.6758)
-#define FOAM_COL vec3(0.8125, 0.9609, 0.9648)
-
-#define M_2PI 6.283185307
-#define M_6PI 18.84955592
-
-  float circ(vec2 pos, vec2 c, float s) {
-      c = abs(pos - c);
-      c = min(c, 1.0 - c);
-#if FAST_CIRCLES
-      return dot(c, c) < s ? -1.0 : 0.0;
-#else
-      return smoothstep(0.0, 0.002, sqrt(s) - sqrt(dot(c, c))) * -1.0;
-#endif
-  }
-
-  // Foam pattern for the water constructed out of a series of circles
-  float waterlayer(vec2 uv)
-  {
-      uv = mod(uv, 1.0); // Clamp to [0..1]
-      float ret = 1.0;
-      ret += circ(uv, vec2(0.37378, 0.277169), 0.0268181);
-      ret += circ(uv, vec2(0.0317477, 0.540372), 0.0193742);
-      ret += circ(uv, vec2(0.430044, 0.882218), 0.0232337);
-      ret += circ(uv, vec2(0.641033, 0.695106), 0.0117864);
-      ret += circ(uv, vec2(0.0146398, 0.0791346), 0.0299458);
-      ret += circ(uv, vec2(0.43871, 0.394445), 0.0289087);
-      ret += circ(uv, vec2(0.909446, 0.878141), 0.028466);
-      ret += circ(uv, vec2(0.310149, 0.686637), 0.0128496);
-      ret += circ(uv, vec2(0.928617, 0.195986), 0.0152041);
-      ret += circ(uv, vec2(0.0438506, 0.868153), 0.0268601);
-      ret += circ(uv, vec2(0.308619, 0.194937), 0.00806102);
-      ret += circ(uv, vec2(0.349922, 0.449714), 0.00928667);
-      ret += circ(uv, vec2(0.0449556, 0.953415), 0.023126);
-      ret += circ(uv, vec2(0.117761, 0.503309), 0.0151272);
-      ret += circ(uv, vec2(0.563517, 0.244991), 0.0292322);
-      ret += circ(uv, vec2(0.566936, 0.954457), 0.00981141);
-      ret += circ(uv, vec2(0.0489944, 0.200931), 0.0178746);
-      ret += circ(uv, vec2(0.569297, 0.624893), 0.0132408);
-      ret += circ(uv, vec2(0.298347, 0.710972), 0.0114426);
-      ret += circ(uv, vec2(0.878141, 0.771279), 0.00322719);
-      ret += circ(uv, vec2(0.150995, 0.376221), 0.00216157);
-      ret += circ(uv, vec2(0.119673, 0.541984), 0.0124621);
-      ret += circ(uv, vec2(0.629598, 0.295629), 0.0198736);
-      ret += circ(uv, vec2(0.334357, 0.266278), 0.0187145);
-      ret += circ(uv, vec2(0.918044, 0.968163), 0.0182928);
-      ret += circ(uv, vec2(0.965445, 0.505026), 0.006348);
-      ret += circ(uv, vec2(0.514847, 0.865444), 0.00623523);
-      ret += circ(uv, vec2(0.710575, 0.0415131), 0.00322689);
-      ret += circ(uv, vec2(0.71403, 0.576945), 0.0215641);
-      ret += circ(uv, vec2(0.748873, 0.413325), 0.0110795);
-      ret += circ(uv, vec2(0.0623365, 0.896713), 0.0236203);
-      ret += circ(uv, vec2(0.980482, 0.473849), 0.00573439);
-      ret += circ(uv, vec2(0.647463, 0.654349), 0.0188713);
-      ret += circ(uv, vec2(0.651406, 0.981297), 0.00710875);
-      ret += circ(uv, vec2(0.428928, 0.382426), 0.0298806);
-      ret += circ(uv, vec2(0.811545, 0.62568), 0.00265539);
-      ret += circ(uv, vec2(0.400787, 0.74162), 0.00486609);
-      ret += circ(uv, vec2(0.331283, 0.418536), 0.00598028);
-      ret += circ(uv, vec2(0.894762, 0.0657997), 0.00760375);
-      ret += circ(uv, vec2(0.525104, 0.572233), 0.0141796);
-      ret += circ(uv, vec2(0.431526, 0.911372), 0.0213234);
-      ret += circ(uv, vec2(0.658212, 0.910553), 0.000741023);
-      ret += circ(uv, vec2(0.514523, 0.243263), 0.0270685);
-      ret += circ(uv, vec2(0.0249494, 0.252872), 0.00876653);
-      ret += circ(uv, vec2(0.502214, 0.47269), 0.0234534);
-      ret += circ(uv, vec2(0.693271, 0.431469), 0.0246533);
-      ret += circ(uv, vec2(0.415, 0.884418), 0.0271696);
-      ret += circ(uv, vec2(0.149073, 0.41204), 0.00497198);
-      ret += circ(uv, vec2(0.533816, 0.897634), 0.00650833);
-      ret += circ(uv, vec2(0.0409132, 0.83406), 0.0191398);
-      ret += circ(uv, vec2(0.638585, 0.646019), 0.0206129);
-      ret += circ(uv, vec2(0.660342, 0.966541), 0.0053511);
-      ret += circ(uv, vec2(0.513783, 0.142233), 0.00471653);
-      ret += circ(uv, vec2(0.124305, 0.644263), 0.00116724);
-      ret += circ(uv, vec2(0.99871, 0.583864), 0.0107329);
-      ret += circ(uv, vec2(0.894879, 0.233289), 0.00667092);
-      ret += circ(uv, vec2(0.246286, 0.682766), 0.00411623);
-      ret += circ(uv, vec2(0.0761895, 0.16327), 0.0145935);
-      ret += circ(uv, vec2(0.949386, 0.802936), 0.0100873);
-      ret += circ(uv, vec2(0.480122, 0.196554), 0.0110185);
-      ret += circ(uv, vec2(0.896854, 0.803707), 0.013969);
-      ret += circ(uv, vec2(0.292865, 0.762973), 0.00566413);
-      ret += circ(uv, vec2(0.0995585, 0.117457), 0.00869407);
-      ret += circ(uv, vec2(0.377713, 0.00335442), 0.0063147);
-      ret += circ(uv, vec2(0.506365, 0.531118), 0.0144016);
-      ret += circ(uv, vec2(0.408806, 0.894771), 0.0243923);
-      ret += circ(uv, vec2(0.143579, 0.85138), 0.00418529);
-      ret += circ(uv, vec2(0.0902811, 0.181775), 0.0108896);
-      ret += circ(uv, vec2(0.780695, 0.394644), 0.00475475);
-      ret += circ(uv, vec2(0.298036, 0.625531), 0.00325285);
-      ret += circ(uv, vec2(0.218423, 0.714537), 0.00157212);
-      ret += circ(uv, vec2(0.658836, 0.159556), 0.00225897);
-      ret += circ(uv, vec2(0.987324, 0.146545), 0.0288391);
-      ret += circ(uv, vec2(0.222646, 0.251694), 0.00092276);
-      ret += circ(uv, vec2(0.159826, 0.528063), 0.00605293);
-      return max(ret, 0.0);
-  }
-
-  // Procedural texture generation for the water
-  vec3 water(vec2 uv)
-  {
-      uv *= vec2(500); // Scale factor - adjust this for pattern density on sphere
-
-#if DISTORT_WATER
-      // Texture distortion
-      float d1 = mod(uv.x + uv.y, M_2PI);
-      float d2 = mod((uv.x + uv.y + 0.25) * 1.3, M_6PI);
-      d1 = time / 200. * 0.07 + d1;
-      d2 = time / 200. * 0.5 + d2;
-      vec2 dist = vec2(
-          sin(d1) * 0.15 + sin(d2) * 0.05,
-          cos(d1) * 0.15 + cos(d2) * 0.05
-      );
-#else
-      const vec2 dist = vec2(0.0);
-#endif
-
-      vec3 ret = mix(WATER_COL, WATER2_COL, waterlayer(uv + dist.xy));
-      ret = mix(ret, FOAM_COL, waterlayer(vec2(1.0) - uv - dist.yx));
-      return ret;
-  }
-  `;
-
-const perlin = `
+export const perlin = `
   //	<https://www.shadertoy.com/view/4dS3Wd>
   //	By Morgan McGuire @morgan3d, http://graphicscodex.com
   //
@@ -232,16 +90,18 @@ export const vertexShader = `
 
   uniform float planetAmplitude;
   uniform float waterLevel;
+  uniform mat4 seaFromPlanet;
   varying vec3 vPosition;
-  varying vec3 vNormal;
-  varying float vNoise;
+  varying vec3 vWorld;
+  varying vec3 vSea;
 
   void main() {
       vPosition = position;
-      vNormal = normal;
-      vNoise = max(waterLevel, fbm(normalize(vPosition)));
+      float height = fbm(normalize(vPosition));
 
-      vec3 newPosition = position + normal * (vNoise - .65) * planetAmplitude;
+      vec3 newPosition = position + normal * (max(waterLevel, height) - .65) * planetAmplitude;
+      vWorld = (modelMatrix * vec4(newPosition, 1.0)).xyz;
+      vSea = (seaFromPlanet * vec4(newPosition, 1.0)).xyz;
 
       gl_Position = projectionMatrix * modelViewMatrix * vec4(newPosition, 1.0);
   }
@@ -249,43 +109,99 @@ export const vertexShader = `
 
 export const fragmentShader = `
   uniform float waterLevel;
-  uniform float time;
   uniform float scrollPos;
+  uniform float planetAmplitude;
+  uniform vec3 sunDirection;
+  uniform vec3 sunOnPlanet;
   varying vec3 vPosition;
-  varying vec3 vNormal;
-  varying float vNoise;
+  varying vec3 vWorld;
 
 ${perlin}
-${water}
+${seaShading}
 
   float easeInExpo(float x) {
     return x == 0. ? 0. : pow(2., 10. * x - 10.);
   }
 
+  vec3 oceanFromSpace(vec3 p, float height) {
+      float depth = clamp((waterLevel - height) / 0.16, 0.0, 1.0);
+      vec3 color = mix(vec3(0.10, 0.62, 0.66), vec3(0.03, 0.33, 0.58), smoothstep(0.0, 0.22, depth));
+      color = mix(color, vec3(0.012, 0.12, 0.33), smoothstep(0.12, 0.9, depth));
+      color *= 0.88 + 0.24 * fbm(p * 5.0);
+
+      vec2 ripple = vec2(noise(p * 170.0 + seconds * 0.3), noise(p.zxy * 170.0 - seconds * 0.3)) - 0.5;
+      vec3 up = normalize(vWorld);
+      vec3 view = normalize(cameraPosition - vWorld);
+      vec3 normal = normalize(up + 0.06 * vec3(ripple, ripple.x - ripple.y));
+      float glint = max(dot(normal, normalize(view + sunDirection)), 0.0);
+      color *= 0.8 + 0.35 * max(dot(up, sunDirection), 0.0);
+      color += vec3(1.0, 0.9, 0.72) * (pow(glint, 160.0) * 0.4 + pow(glint, 18.0) * 0.08);
+      color += vec3(0.12, 0.26, 0.36) * pow(1.0 - max(dot(up, view), 0.0), 3.0);
+
+      float surf = 1.0 - smoothstep(0.0, 0.0022, waterLevel - height);
+      return mix(color, vec3(0.86, 0.95, 0.95), surf * 0.75);
+  }
+
+  // the planet's height with finer octaves than its mesh can hold
+  float terrain(vec3 p) {
+      return fbm(p)
+        + (noise(p * 64.0) - 0.5) * 0.0079
+        + (noise(p * 131.0) - 0.5) * 0.0042
+        + (noise(p * 270.0) - 0.5) * 0.0022;
+  }
+
+  vec3 land(vec3 p, float height) {
+      vec3 east = normalize(cross(vec3(0.0, 1.0, 0.0001), p));
+      vec3 north = cross(p, east);
+      const float STEP = 0.0035;
+      vec2 slope = vec2(terrain(normalize(p + east * STEP)), terrain(normalize(p + north * STEP))) - height;
+      slope *= planetAmplitude / STEP;
+      vec3 normal = normalize(p - (east * slope.x + north * slope.y) * 0.8);
+
+      float altitude = (height - waterLevel) / 0.15;
+      float steep = 1.0 - dot(normal, p);
+      float patches = fbm(p * 9.0 + 3.0);
+      float speckle = noise(p * 420.0) * 0.6 + noise(p * 900.0) * 0.4;
+
+      vec3 forest = mix(vec3(0.012, 0.045, 0.012), vec3(0.035, 0.095, 0.022), speckle);
+      vec3 grass = mix(vec3(0.10, 0.16, 0.035), vec3(0.17, 0.21, 0.06), speckle);
+      vec3 scrub = mix(vec3(0.25, 0.20, 0.10), vec3(0.36, 0.29, 0.16), speckle);
+      vec3 rock = mix(vec3(0.13, 0.105, 0.085), vec3(0.30, 0.26, 0.22), noise(p * 150.0) * 0.6 + speckle * 0.4);
+
+      float wander = (patches - 0.5) * 0.7;
+      vec3 color = mix(grass, forest, smoothstep(0.44, 0.56, patches));
+      color = mix(color, scrub, smoothstep(0.22, 0.42, altitude + wander * 0.7));
+      color = mix(color, rock, max(smoothstep(0.42, 0.62, altitude + wander * 0.5), smoothstep(0.16, 0.36, steep)));
+      color = mix(color, vec3(0.78, 0.84, 0.92), smoothstep(0.66, 0.76, altitude + wander * 0.35) * (1.0 - smoothstep(0.3, 0.55, steep)));
+      color = mix(vec3(0.62, 0.50, 0.32) * (0.85 + 0.25 * speckle), color, smoothstep(0.012, 0.035, altitude + (speckle - 0.5) * 0.012));
+
+      float sunlight = max(dot(normal, sunOnPlanet), 0.0);
+      color *= sunlight * vec3(1.75, 1.62, 1.42) + vec3(0.26, 0.34, 0.46);
+
+      vec3 up = normalize(vWorld);
+      float rim = pow(1.0 - max(dot(up, normalize(cameraPosition - vWorld)), 0.0), 3.0);
+      color = mix(color, vec3(0.16, 0.34, 0.62), 0.35 * rim * (1.0 - closeUp));
+
+      vec3 away = vSea - seaCamera;
+      float range = length(away);
+      color = mix(color, sky(normalize(vec3(away.x, 0.015 * range, away.z))), closeUp * 0.6 * smoothstep(12.0, 90.0, range));
+      return pow(1.0 - exp(-color * 1.5), vec3(1.0 / 2.2));
+  }
+
   void main() {
       vec3 p = normalize(vPosition);
+      float height = terrain(p);
+      vec3 color;
 
-      // Use fBm for more detail
-      // float noise = fbm(p);
+      if (height <= waterLevel) {
+        if (${patchHidesPlanet}) discard;
+        color = oceanFromSpace(p, height);
+        if (scrollPos > 0.3) color = mix(color, closeSea(vSea), easeInExpo(scrollPos));
+      } else {
+        color = land(p, height);
+      }
 
-      vec2 uv = vec2(
-        0.5 + atan(vPosition.z, vPosition.x) / (2.0 * 3.14159265359),
-        0.5 + asin(vPosition.y) / 3.14159265359
-      );
-
-      // Map from [-1,1] to [0,1]
-      float r = vNoise;//0.5 + 0.5 * noise;
-
-      vec3 basicWaterCol = vec3(11./255., 151./255.,  235./255.) + (fbm(p * 1.1) - 0.5);
-      vec3 waterCol = mix(basicWaterCol, water(uv), easeInExpo(scrollPos));
-      vec3 col = r <= waterLevel ? waterCol :
-                 r <=waterLevel + 0.001 ? waterCol * 1.5 :
-                 r <=0.67 ? vec3(10./255., 236./255., 11./255.) + (fbm(p * 7.) - 0.5) :
-                 r <=0.72 ? vec3(105./255., 52./255., 34./255.)  + (fbm(p * 2.) - 0.5) :
-                 r <= 0.76 ? vec3(135./255., 135./255., 135./255.)  + (fbm(p * 4.) - 0.5):
-                 vec3(1., 1., 1.);
-
-      gl_FragColor = vec4(col, 1.0);
+      gl_FragColor = vec4(color, 1.0);
   }
 `;
 
@@ -311,6 +227,7 @@ export const fragmentAtmosphereShader = `
   varying vec3 vNormals;
   uniform vec3 uCameraPos;
   uniform float scrollPos;
+  uniform float closeUp;
 
   float easeInQuad(float x) {
     return pow(x, 1.4);
@@ -359,21 +276,7 @@ export const fragmentAtmosphereShader = `
       atmosphere *= max(0.0, (distToCamera - minDistance) / fadeRange);
     }
 
-    gl_FragColor = vec4(baseColor, easeInQuad(atmosphere * 15.0));
-  }
-`;
-
-export const fragmentDetailedShipShadowShader = `
-  varying vec3 vPosition;
-  varying vec3 vModelPosition;
-  varying vec3 vNormals;
-  uniform float scrollPos;
-
-  void main() {
-    float d = sqrt(pow(vModelPosition.x, 2.) + pow(vModelPosition.y, 2.));
-    float a = mix(0., 0.5, (scrollPos  - .5) * 2.);
-
-    gl_FragColor = vec4(vec3(d, 0., 0.), a);
+    gl_FragColor = vec4(baseColor, easeInQuad(atmosphere * 15.0) * (1.0 - closeUp));
   }
 `;
 

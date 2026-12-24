@@ -1,43 +1,41 @@
-<%= render "shared/sidebar" %>
+<% content_for :title, "Admin" %>
 
-<main class="main-content bg-base-100 text-base-content" data-theme="dark">
-  <h1>Admin Dashboard</h1>
-  <p class="text-base-content/70 mb-6">Quick links to admin tools.</p>
+<main class="page">
+  <div class="page-head"><h1>Admin</h1></div>
 
-  <div class="flex flex-col gap-3 max-w-md">
-    <div class="dropdown dropdown-bottom w-full">
-      <div tabindex="0" role="button" class="btn btn-outline btn-warning justify-start gap-3 w-full">
-        <span>👤</span> Impersonate User
-        <span class="ml-auto">▼</span>
-      </div>
-      <ul tabindex="0" class="dropdown-content menu bg-base-200 rounded-box z-10 w-full p-2 shadow-lg max-h-60 overflow-y-auto">
-        <li><%= link_to "Browse All Users", admin_users_path %></li>
+  <div class="admin-tools">
+    <section>
+      <h2>Tools</h2>
+      <ul>
+        <% [
+          [ "View as another user", admin_users_path, "See the site the way they do." ],
+          [ "Feature flags", "/flipper", "Turn features on and off in Flipper." ],
+          [ "Blazer", "/blazer", "Query the database." ],
+          [ "Console audits", "/console", "Review production console sessions." ],
+          [ "Jobs", "/jobs", "See what's queued, running or failed." ]
+        ].each do |name, path, description| %>
+          <li>
+            <%= link_to name, path, data: { turbo: false } %>
+            <p class="muted"><%= description %></p>
+          </li>
+        <% end %>
       </ul>
-    </div>
+    </section>
 
-    <%= link_to "/flipper", class: "btn btn-outline btn-primary justify-start gap-3" do %>
-      <span>🎛️</span> Feature Flags (Flipper)
-    <% end %>
-    <%= link_to "/blazer", class: "btn btn-outline btn-secondary justify-start gap-3" do %>
-      <span>📊</span> Blazer
-    <% end %>
-    <%= link_to "/console", class: "btn btn-outline btn-accent justify-start gap-3" do %>
-      <span>🔍</span> Console Audits
-    <% end %>
-    <%= link_to "/jobs", class: "btn btn-outline btn-info justify-start gap-3" do %>
-      <span>📋</span> Jobs Queue
-    <% end %>
-
-    <%= button_to admin_trigger_sync_path, method: :post, class: "btn btn-outline btn-success justify-start gap-3", data: { turbo_confirm: "Queue Airtable sync job?" } do %>
-      <span>🔄</span> Sync from Airtable
-    <% end %>
-
-    <%= button_to admin_clear_cache_path, method: :post, class: "btn btn-outline btn-error justify-start gap-3", data: { turbo_confirm: "Clear Rails cache?" } do %>
-      <span>🗑️</span> Clear Cache
-    <% end %>
-
-    <%= button_to admin_refresh_screenshots_path, method: :post, class: "btn btn-outline btn-warning justify-start gap-3", data: { turbo_confirm: "Refresh all screenshot URLs from Airtable?" } do %>
-      <span>🖼️</span> Refresh Screenshots
-    <% end %>
+    <section>
+      <h2>Maintenance</h2>
+      <ul>
+        <% [
+          [ "Sync from Airtable", admin_trigger_sync_path, "Runs every 3 hours by itself and takes about 15 minutes.", "Start an Airtable sync?" ],
+          [ "Refresh screenshots", admin_refresh_screenshots_path, "Fetches every screenshot URL from Airtable again.", "Refresh all screenshot URLs?" ],
+          [ "Clear cache", admin_clear_cache_path, "Stats, the globe and the API rebuild their data, so they'll be slow at first.", "Clear the whole cache?" ]
+        ].each do |name, path, description, question| %>
+          <li>
+            <p class="muted"><%= description %></p>
+            <%= button_to name, path, class: "button", form: { data: { turbo_confirm: question } } %>
+          </li>
+        <% end %>
+      </ul>
+    </section>
   </div>
 </main>

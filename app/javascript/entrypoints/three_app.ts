@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import Stats from "three/addons/libs/stats.module.js";
+import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 //@ts-expect-error It wants three.meshline types
 import { MeshLine, MeshLineMaterial, MeshLineRaycast } from "three.meshline";
 import * as Utils from "../lib/utils";
@@ -10,8 +10,11 @@ import {
     NoisePointGenerator,
     vertexIdentityShader,
     fragmentAtmosphereShader,
-    fragmentDetailedShipShadowShader,
+    perlin,
 } from "../lib/gpu";
+import { boatMaterial, prepareBoatGeometry } from "../lib/boat";
+import { buildSeaPatch, SEA_UNIT, seaUniforms, swellHeight } from "../lib/sea";
+import { Sky } from "../lib/sky";
 import localforage from "localforage";
 import { animate } from "animejs";
 
@@ -43,22 +46,28 @@ window.addEventListener("wheel", (e) => {
 
 let clicked = false;
 window.addEventListener("mousedown", (e) => {
-    // Ignore clicks on UI elements (details panel, auth overlay, etc.)
-    const target = e.target as HTMLElement;
-    if (target.closest('#details') || target.closest('#auth-overlay')) return;
+    if ((e.target as HTMLElement).closest("#details, .topbar, .notice")) return;
     clicked = true;
 });
-window.addEventListener("mouseup", () => (clicked = false));
 
-function updateImageContainer(containerId: string, imageUrl: string | null) {
-    const container = document.getElementById(containerId);
-    if (!container) return;
-
-    if (imageUrl) {
-        container.innerHTML = `<img src="${imageUrl}" alt="Ship screenshot" class="ship-image" />`;
-    } else {
-        container.innerHTML = '<span class="ship-image-loading">Loading image...</span>';
+function showDetails(ship: any | null) {
+    const details = document.getElementById("details")!;
+    if (!ship) {
+        details.innerHTML = "";
+        return;
     }
+
+    const name = ship.code_url?.match(/github\.com\/[^/]+\/([^/?#]+)/)?.[1].replace(/\.git$/, "") ?? ship.ysws;
+    const facts = [name === ship.ysws ? "" : ship.ysws, ship.country, ship.hours ? `${ship.hours} ${ship.hours === 1 ? "hour" : "hours"}` : ""];
+    const links = [Utils.externalLink(ship.demo_url, "Demo"), Utils.externalLink(ship.code_url, "Code")];
+
+    details.innerHTML = `
+${ship.screenshot ? `<img src="/api/v1/screenshots/${encodeURIComponent(ship.id)}" alt="" onerror="this.remove()">` : ""}
+<h2>${Utils.escapeHtml(name)}</h2>
+<p class="muted">${Utils.escapeHtml(facts.filter(Boolean).join(", "))}</p>
+<p>${Utils.escapeHtml(ship.description)}</p>
+<p class="actions">${links.filter(Boolean).join("")}</p>
+`;
 }
 
 // Cache expiry time in milliseconds (1 hour)
@@ -87,9 +96,6 @@ async function buildScene() {
 
     const shipsData = await loadShips();
     loadingProgressDisplay.textContent = "Worldbuilding";
-
-    const stats = new Stats();
-    document.body.appendChild(stats.dom);
 
     const shipCount = shipsData.length;
     let ships: THREE.InstancedMesh;
@@ -122,13 +128,16 @@ async function buildScene() {
     renderer.setSize(window.innerWidth, window.innerHeight);
 
     // Lower geometry detail on mobile
-    const geometry = new THREE.IcosahedronGeometry(1, isMobile ? 30 : 50);
+    const facets = new THREE.IcosahedronGeometry(1, isMobile ? 50 : 90);
+    facets.deleteAttribute("uv");
+    const geometry = mergeVertices(facets);
     // const material = new THREE.MeshBasicMaterial({ color:  });
     const material = new THREE.ShaderMaterial({
         // wireframe: true,
         uniforms: {
-            time: { value: 1.0 },
-            resolution: { value: new THREE.Vector2() },
+            ...seaUniforms,
+            sunDirection: { value: new THREE.Vector3(10, -5, 10).normalize() },
+            sunOnPlanet: { value: new THREE.Vector3() },
             waterLevel: { value: 0.5 },
             planetAmplitude: { value: 0.5 },
             scrollPos: { value: scrollPos },
@@ -137,7 +146,11 @@ async function buildScene() {
         fragmentShader,
     });
     const sphere = new THREE.Mesh(geometry, material);
-    sphere.userData.isPlanet = true;
+    const unitSphere = new THREE.Sphere(new THREE.Vector3(), 1);
+    sphere.raycast = ({ ray }, hits) => {
+        const point = ray.intersectSphere(unitSphere, new THREE.Vector3());
+        if (point) hits.push({ point, distance: point.distanceTo(ray.origin), object: sphere });
+    };
 
     const planet = new THREE.Group();
     planet.add(sphere);
@@ -154,6 +167,7 @@ async function buildScene() {
             scrollPos: { value: scrollPos },
             uCameraPos: { value: camera.position },
             uCameraRot: { value: camera.rotation },
+            closeUp: seaUniforms.closeUp,
         },
         vertexShader: vertexIdentityShader,
         fragmentShader: fragmentAtmosphereShader,
@@ -166,60 +180,55 @@ async function buildScene() {
     const gltfLoader = new GLTFLoader();
 
     let shipGeometry: THREE.BufferGeometry;
-    const zoomedOutShipScale = 0.01;
+    const shipMaterial = boatMaterial(perlin);
 
-    const shipMaterial = new THREE.MeshPhongMaterial({ color: 0xffffff });
+    renderer.shadowMap.enabled = true;
+    const sun = new THREE.DirectionalLight(0xfff0dc, 3);
+    sun.castShadow = true;
+    sun.shadow.mapSize.setScalar(isMobile ? 1024 : 2048);
+    sun.shadow.bias = -0.0006;
+    sun.shadow.normalBias = 0.00001;
+    Object.assign(sun.shadow.camera, { left: -0.004, right: 0.004, top: 0.004, bottom: -0.004, near: 0.005, far: 0.035 });
+    const skyLight = new THREE.HemisphereLight(0xbfdcf5, 0x1c4a63, 1.6);
+    scene.add(sun, sun.target, skyLight);
+
+    const seaPatch = buildSeaPatch(perlin, isMobile);
+    planet.add(seaPatch);
+
+    const closeSun = new THREE.Vector3(-0.72, 0.5, -0.3).normalize();
+    const sky = new Sky(renderer, perlin, closeSun, isMobile);
+    scene.add(sky.dome);
 
     // Ship color configuration - green if created in last month, otherwise white
     function getShipColor(shipData: any, index: number): THREE.Color {
         const oneMonthAgo = Date.now() / 1000 - 30 * 24 * 60 * 60;
         
         if (shipData.approved_at > oneMonthAgo) {
-            return new THREE.Color(0x00ff00); // Green for recent ships
+            return new THREE.Color(0x17a852); // Green for recent ships
         }
         
-        return new THREE.Color(0xffffff); // White for older ships
+        return new THREE.Color(0xf1f3f2); // White for older ships
     }
-    const detailedShipShadowMaterial = new THREE.ShaderMaterial({
-        transparent: true,
-        uniforms: {
-            scrollPos: { value: scrollPos },
-        },
-        vertexShader: vertexIdentityShader,
-        fragmentShader: fragmentDetailedShipShadowShader,
-    });
 
     gltfLoader.load("/models/ship_lod_high.gltf", (gltf) => {
-        shipGeometry = (gltf.scene.children[0] as THREE.Mesh).geometry;
-        shipGeometry.scale(
-            zoomedOutShipScale,
-            zoomedOutShipScale,
-            zoomedOutShipScale,
-        );
+        shipGeometry = prepareBoatGeometry((gltf.scene.children[0] as THREE.Mesh).geometry);
 
-        const detailedShipShadowGeometry = new THREE.CircleGeometry(0.02);
-        const detailedShipShadow = new THREE.Mesh(
-            detailedShipShadowGeometry,
-            detailedShipShadowMaterial,
-        );
-        detailedShipShadow.rotateX(Utils.rad(-90));
-
-        const detailedShipMaterial = new THREE.MeshPhongMaterial({ color: 0xffffff });
-        detailedShip = new THREE.Mesh(shipGeometry, detailedShipMaterial);
-        detailedShip.add(detailedShipShadow);
+        detailedShip = new THREE.Mesh(shipGeometry, boatMaterial(perlin));
+        detailedShip.castShadow = true;
+        detailedShip.receiveShadow = true;
+        detailedShip.scale.setScalar(0);
 
         planet.add(detailedShip);
+
+        seaPatch.visible = true;
+        renderer.compileAsync(scene, camera);
+        seaPatch.visible = false;
     });
 
     gltfLoader.load(
         "/models/ship_lod0.gltf",
         (gltf) => {
-            shipGeometry = (gltf.scene.children[0] as THREE.Mesh).geometry;
-            shipGeometry.scale(
-                zoomedOutShipScale,
-                zoomedOutShipScale,
-                zoomedOutShipScale,
-            );
+            shipGeometry = prepareBoatGeometry((gltf.scene.children[0] as THREE.Mesh).geometry);
 
             ships = new THREE.InstancedMesh(shipGeometry, shipMaterial, shipCount);
             ships.instanceMatrix.setUsage(THREE.StaticDrawUsage); // https://www.khronos.org/opengl/wiki/Buffer_Object#Buffer_Object_Usage
@@ -229,26 +238,6 @@ async function buildScene() {
             for (let i = 0; i < shipCount; i++) {
                 ships.setColorAt(i, defaultColor);
             }
-
-            // const sunLight = new THREE.DirectionalLight(0xffe499, 5);
-            // sunLight.castShadow = true;
-            // sunLight.shadow.camera.near = 0.1;
-            // sunLight.shadow.camera.far = 5;
-            // sunLight.shadow.camera.right = 2;
-            // sunLight.shadow.camera.left = -2;
-            // sunLight.shadow.camera.top = 1;
-            // sunLight.shadow.camera.bottom = -2;
-            // sunLight.shadow.mapSize.width = 2048;
-            // sunLight.shadow.mapSize.height = 2048;
-            // sunLight.shadow.bias = -0.001;
-            // sunLight.position.set(0.5, 3, 0.5);
-            // scene.add(sunLight);
-
-            const sun = new THREE.DirectionalLight(0xffffcc, 2);
-            sun.position.set(10, -5, 10);
-            sun.lookAt(planet.position);
-            scene.add(sun);
-            scene.add(new THREE.AmbientLight(0xffffff, 0.5));
 
             const noiseGenerator = new NoisePointGenerator(renderer);
             let dummyShipTransform = new THREE.Object3D();
@@ -374,6 +363,7 @@ async function buildScene() {
     }
 
     window.addEventListener("mousemove", setPickPosition);
+    window.addEventListener("mousedown", setPickPosition);
     window.addEventListener("mouseout", clearPickPosition);
     window.addEventListener("mouseleave", clearPickPosition);
 
@@ -424,7 +414,73 @@ async function buildScene() {
 
     let selectedPosition: THREE.Vector3;
     let selectedShipIndex: number | null;
-    let lastFetchedShipId: string | null = null;
+    let shownShip: any | null = null;
+
+    const spaceSun = material.uniforms.sunDirection.value as THREE.Vector3;
+    function fitWindow() {
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        aimCamera();
+    }
+    window.addEventListener("resize", fitWindow);
+
+    function aimCamera() {
+        const { innerWidth: width, innerHeight: height } = window;
+        camera.aspect = width / height;
+        // on phones the details panel covers the lower half, so lift the boat above it
+        camera.setViewOffset(width, height, 0, width < 640 ? height * 0.2 * scrollPos : 0, width, height);
+    }
+
+    let zoomed = false;
+    const seaToPlanet = new THREE.Matrix4();
+
+    function updateSea(seconds: number) {
+        const { closeUp, hasBoat, seaFromPlanet, seaCamera, seaSun } = seaUniforms;
+        const boatShown = Boolean(detailedShip && ships) && selectedShipIndex != null && scrollPos > 0.5;
+        seaUniforms.seconds.value = seconds;
+        closeUp.value = THREE.MathUtils.smoothstep(scrollPos, 0.85, 0.995);
+        hasBoat.value = boatShown ? 1 : 0;
+        seaPatch.visible = boatShown && closeUp.value > 0.99;
+
+        const sunDirection = spaceSun.clone().lerp(closeSun.clone().applyQuaternion(s2.quaternion), scrollPos).normalize();
+        skyLight.position.set(0, 0, 1);
+
+        if (boatShown) {
+            seaPatch.position.copy(detailedShip.position);
+            seaPatch.quaternion.copy(detailedShip.quaternion);
+
+            const reach = 0.7;
+            const height = (x: number, z: number) => swellHeight(x, z, seconds) * closeUp.value;
+            const pitch = Math.atan2(height(reach, 0) - height(-reach, 0), 2 * reach);
+            const roll = Math.atan2(height(0, -reach / 2) - height(0, reach / 2), reach);
+            detailedShip.translateY(((height(reach, 0) + height(-reach, 0) + height(0, 0)) / 3) * SEA_UNIT);
+            detailedShip.quaternion.multiply(
+                new THREE.Quaternion().setFromEuler(new THREE.Euler(roll * 0.6, 0, pitch * 0.8)),
+            );
+            planet.updateMatrixWorld();
+            detailedShip.getWorldPosition(sun.target.position);
+            skyLight.position.copy(sun.target.position).normalize();
+        } else {
+            sun.target.position.set(0, 0, 0);
+            if (selectedPosition?.lengthSq()) {
+                seaPatch.position.copy(planet.worldToLocal(selectedPosition.clone()));
+                seaPatch.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), seaPatch.position.clone().normalize());
+            }
+        }
+
+        material.uniforms.sunOnPlanet.value.copy(sunDirection).transformDirection(planet.matrixWorld.clone().invert());
+        sun.position.copy(sun.target.position).addScaledVector(sunDirection, 0.02);
+        seaPatch.updateMatrixWorld();
+        seaToPlanet.compose(seaPatch.position, seaPatch.quaternion, seaPatch.scale);
+        seaFromPlanet.value.copy(seaToPlanet).invert();
+        if (zoomed !== scrollPos > 0) {
+            zoomed = !zoomed;
+            if (zoomed) sky.start();
+        }
+        sky.update(s2.quaternion, seaPatch.getWorldQuaternion(new THREE.Quaternion()), scrollPos);
+        seaPatch.worldToLocal(seaCamera.value.copy(camera.position));
+        seaSun.value.copy(sunDirection).transformDirection(seaPatch.matrixWorld.clone().invert());
+    }
+
     function render(time: number) {
         renderer.setClearColor(
             Utils.interpolateOklab(0x000022, 0x3d6db7, scrollPos),
@@ -433,12 +489,12 @@ async function buildScene() {
 
         atmosphere.scale.setScalar(Utils.lerp(1, 0.99, scrollPos));
 
+        aimCamera();
+
         planet.rotation.y += scrollPos === 0 ? 0.001 : 0;
 
         if (scrollPos <= 0) {
-            const objects = pickHelper.pick(pickPosition, scene, camera);
-
-            const object = objects.find((o) => o.object.userData.isPlanet);
+            const [object] = pickHelper.pick(pickPosition, sphere, camera);
             const p = object?.point || new THREE.Vector3();
             s.position.copy(p);
             s2.position.copy(p);
@@ -484,7 +540,7 @@ async function buildScene() {
             }
 
             // Create quaternion
-            const normal = p.clone().normalize();
+            const normal = s.position.clone().normalize();
             const up = new THREE.Vector3(0, 1, 0);
 
             // Create rotation matrix from orthogonal vectors
@@ -504,7 +560,7 @@ async function buildScene() {
 
             // Then, a q that is perp to the tangent and the angle bisecting s and camera.pos
             const toCamera = new THREE.Vector3()
-                .subVectors(camera.position, p)
+                .subVectors(camera.position, s.position)
                 .normalize();
 
             // Project toCamera onto the tangent plane of the surface
@@ -566,51 +622,18 @@ async function buildScene() {
             );
         }
 
-        // Show details when zoomed in
-        if (selectedShipIndex !== null && scrollPos > 0.5) {
-            const si = shipsData[selectedShipIndex];
-
-            // Build image HTML - only fetch when ship changes
-            let imageHtml = '';
-            if (si.screenshot) {
-                const imgId = `ship-img-${si.id}`;
-                imageHtml = `<div id="${imgId}" class="ship-image-container"><span class="ship-image-loading">Loading image...</span></div>`;
-                
-                // Only fetch image once per ship selection
-                if (lastFetchedShipId !== si.id) {
-                    lastFetchedShipId = si.id;
-                    updateImageContainer(imgId, `/api/v1/screenshots/${si.id}`);
-                }
-            }
-
-            // Extract project name from code_url if available
-            let projectName = si.ysws;
-            if (si.code_url) {
-                const match = si.code_url.match(/github\.com\/[^/]+\/([^/?#]+)/);
-                if (match) {
-                    projectName = match[1].replace(/\.git$/, '');
-                }
-            }
-
-            document.getElementById("details")!.innerHTML = `
-${imageHtml}
-<span style="font-size: 1.2em; font-weight: bold;">${Utils.escapeHtml(projectName)}</span>
-<span style="font-size: 0.8em; color: #888;"> (${Utils.escapeHtml(si.ysws)})</span>
-<br />
-<span>${Utils.escapeHtml(si.description)}</span>
-<br />
-<span>${[Utils.externalLink(si.code_url, "Repo"), Utils.externalLink(si.demo_url, "Demo")].filter(Boolean).join(" - ")}</span>
-<br />
-<span>${si.country ? `From ${Utils.escapeHtml(si.country)}.` : ""}${si.hours ? ` Took ${si.hours} hours.` : ""}</span>
-`;
-        } else {
-            document.getElementById("details")!.innerHTML = '';
-            lastFetchedShipId = null;
+        const ship = selectedShipIndex !== null && scrollPos > 0.5 ? shipsData[selectedShipIndex] : null;
+        if (ship !== shownShip) {
+            shownShip = ship;
+            showDetails(ship);
         }
 
         if (ships && detailedShip) {
             const dummy = new THREE.Object3D();
             const lerpedShipGeometryScale = Utils.lerp(1, 0.2, scrollPos);
+            const cameraSpot = planet.worldToLocal(s2.position.clone());
+            const boatSpot = planet.worldToLocal(s.position.clone());
+            const clearance = 0.006;
 
             for (let i = 0; i < ships.count; i++) {
                 ships.getMatrixAt(i, dummy.matrix);
@@ -632,8 +655,15 @@ ${imageHtml}
                     
                     // Match the color of the selected ship (green for recent, white otherwise)
                     const shipColor = getShipColor(shipsData[i], i);
-                    (detailedShip.material as THREE.MeshPhongMaterial).color.copy(shipColor);
+                    (detailedShip.material as THREE.MeshStandardMaterial).color.copy(shipColor);
+                    seaUniforms.hullColor.value.copy(shipColor);
 
+                    dummy.scale.setScalar(0.000000001);
+                }
+                else if (
+                    scrollPos > 0.5 &&
+                    (dummy.position.distanceTo(cameraSpot) < clearance || dummy.position.distanceTo(boatSpot) < clearance)
+                ) {
                     dummy.scale.setScalar(0.000000001);
                 }
                 dummy.updateMatrix();
@@ -643,10 +673,14 @@ ${imageHtml}
             ships.instanceMatrix.needsUpdate = true;
         }
 
+        clicked = false;
+        updateSea(time / 1000);
+
         const zoomEaseTime = 1_500;
         if (zoomingInToShipStartTime) {
             if (performance.now() - zoomingInToShipStartTime > zoomEaseTime) {
                 zoomingInToShipStartTime = null;
+                scrollPos = 1;
             } else {
                 scrollPos = easeInOutCubic(
                     (performance.now() - zoomingInToShipStartTime) / zoomEaseTime,
@@ -665,13 +699,11 @@ ${imageHtml}
 
         dot.material.opacity = Utils.lerp(0.5, 0, scrollPos);
 
-        material.uniforms.time.value = time;
         material.uniforms.waterLevel.value = waterLevel();
         material.uniforms.planetAmplitude.value = planetAmplitude();
         atmosphereMaterial.uniforms.uCameraPos.value.copy(camera.position);
         material.uniforms.scrollPos.value =
             atmosphereMaterial.uniforms.scrollPos.value =
-            detailedShipShadowMaterial.uniforms.scrollPos.value =
             scrollPos;
 
         renderer.render(scene, camera);
@@ -685,8 +717,6 @@ ${imageHtml}
                 delay: 500,
             });
         }
-
-        stats.update();
     }
     renderer.setAnimationLoop(render);
 }

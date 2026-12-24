@@ -1,3 +1,5 @@
+@import "../../assets/stylesheets/base.css";
+@import "../../assets/stylesheets/projects.css";
+@import "../../assets/stylesheets/stats.css";
+@import "../../assets/stylesheets/docs.css";
 @import "../../assets/stylesheets/landing.css";
-@import "../../assets/stylesheets/sidebar.css";
-@import "../../assets/stylesheets/card.css";

@@ -1,0 +1,4 @@
+<li>
+  <div class="tally-row"><span><%= name %></span><span class="number"><%= number_with_delimiter(count) %></span></div>
+  <div class="tally-bar" style="--share: <%= (count * 100.0 / max).round(1) %>%"></div>
+</li>

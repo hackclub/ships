@@ -27,6 +27,6 @@ class YswsEntriesController < ApplicationController
   rescue => e
     # SECURITY: Log full error details but show generic message to user.
     Rails.logger.error "[YswsEntriesController#fetch_virality] #{e.class}: #{e.message}\n#{e.backtrace&.first(5)&.join("\n")}"
-    redirect_to dash_path, alert: "Failed to fetch virality stats. Please try again later."
+    redirect_to dash_path, alert: "Mentions could not be loaded. Try again in a few minutes."
   end
 end
