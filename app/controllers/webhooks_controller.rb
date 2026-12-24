@@ -4,13 +4,10 @@ class WebhooksController < ApplicationController
   # POST /webhooks/airtable
   # Receives webhook events from Airtable when entries are created/updated.
   def airtable
-    # Verify webhook secret if configured
     webhook_secret = ENV["AIRTABLE_WEBHOOK_SECRET"]
-    if webhook_secret.present?
-      provided_secret = request.headers["X-Airtable-Webhook-Secret"]
-      unless ActiveSupport::SecurityUtils.secure_compare(webhook_secret, provided_secret.to_s)
-        return render json: { error: "Unauthorized" }, status: :unauthorized
-      end
+    provided_secret = request.headers["X-Airtable-Webhook-Secret"].to_s
+    unless webhook_secret.present? && ActiveSupport::SecurityUtils.secure_compare(webhook_secret, provided_secret)
+      return render json: { error: "Unauthorized" }, status: :unauthorized
     end
 
     payload = JSON.parse(request.body.read)

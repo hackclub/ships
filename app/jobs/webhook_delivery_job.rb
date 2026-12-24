@@ -25,14 +25,10 @@ class WebhookDeliveryJob < ApplicationJob
   # @param url [String] The webhook URL.
   # @param payload [Hash] The payload to deliver.
   def deliver_to_url(url, payload)
-    response = Faraday.post(url) do |req|
-      req.headers["Content-Type"] = "application/json"
-      req.headers["User-Agent"] = "Ships-Webhook/1.0"
-      req.body = payload.to_json
-    end
+    status = WebhookUrl.new(url).post(payload.to_json)
 
-    Rails.logger.info("Webhook delivered to #{url}: #{response.status}")
-  rescue Faraday::Error => e
+    Rails.logger.info("Webhook delivered to #{url}: #{status}")
+  rescue WebhookUrl::Unsafe, SystemCallError, SocketError, IOError, Timeout::Error, OpenSSL::SSL::SSLError, Net::ProtocolError, Net::HTTPBadResponse => e
     Rails.logger.error("Webhook delivery failed to #{url}: #{e.message}")
   end
 
