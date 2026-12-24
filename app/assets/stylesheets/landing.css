@@ -55,7 +55,7 @@
   overflow-y: auto;
   padding: 1.25rem;
   border-radius: 6px;
-  background: var(--deep);
+  background: var(--night);
 }
 
 #details:empty {

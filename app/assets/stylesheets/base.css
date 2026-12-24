@@ -15,9 +15,8 @@
 :root {
   color-scheme: dark;
   --night: #000022;
-  --deep: #0b2142;
-  --raised: #143058;
-  --line: #2a4a78;
+  --raised: #11113f;
+  --line: #2d2d6b;
   --text: #f3f7fc;
   --muted: #a6bbd6;
   --sea: #62bdff;
@@ -35,7 +34,7 @@
 
 body {
   margin: 0;
-  background: var(--deep);
+  background: var(--night);
   color: var(--text);
   font: 400 1rem/1.5 var(--sans);
   -webkit-font-smoothing: antialiased;

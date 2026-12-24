@@ -18,21 +18,21 @@
 
 body {
   margin: 0;
-  background: #0b2142;
+  background: #000022;
 }
 
 .dark-mode {
   --scalar-font: "Phantom Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
   --scalar-font-code: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  --scalar-background-1: #0b2142;
-  --scalar-background-2: #143058;
-  --scalar-background-3: #2a4a78;
+  --scalar-background-1: #000022;
+  --scalar-background-2: #11113f;
+  --scalar-background-3: #2d2d6b;
   --scalar-background-accent: #62bdff1f;
   --scalar-color-1: #f3f7fc;
   --scalar-color-2: #c9d8ea;
   --scalar-color-3: #a6bbd6;
   --scalar-color-accent: #62bdff;
-  --scalar-border-color: #2a4a78;
+  --scalar-border-color: #2d2d6b;
   --scalar-button-1: #ffcf33;
   --scalar-button-1-color: #000022;
   --scalar-button-1-hover: #ffde70;
@@ -54,8 +54,8 @@ body {
   box-sizing: border-box;
   height: 3.5rem;
   padding: 0 1.25rem;
-  border-bottom: 1px solid #2a4a78;
-  background: #0b2142;
+  border-bottom: 1px solid #2d2d6b;
+  background: #000022;
   font: 400 1rem/1.5 "Phantom Sans", system-ui, sans-serif;
 }
 
