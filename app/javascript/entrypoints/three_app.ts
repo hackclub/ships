@@ -673,7 +673,7 @@ async function buildScene() {
             ships.instanceMatrix.needsUpdate = true;
         }
 
-        clicked = false;
+        if (ships) clicked = false;
         updateSea(time / 1000);
 
         const zoomEaseTime = 1_500;

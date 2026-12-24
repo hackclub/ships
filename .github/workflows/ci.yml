@@ -78,6 +78,12 @@ jobs:
           ruby-version: .ruby-version
           bundler-cache: true
 
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install JavaScript packages
+        run: bun install --frozen-lockfile
+
       - name: Run tests
         env:
           RAILS_ENV: test
