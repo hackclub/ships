@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { isMobile } from "./device";
+import { CRATER, islandShape } from "./islands";
 import { patchHidesPlanet, polarGrid, SEA_UNIT, seaShading } from "./sea";
 
 export const perlin = `
@@ -87,9 +88,10 @@ export const perlin = `
   `;
 
 const terrain = `
+  ${islandShape}
   // the planet's height with finer octaves than the globe's mesh can hold
   float terrain(vec3 p) {
-      return fbm(p)
+      return shape(p)
         + (noise(p * 64.0) - 0.5) * 0.0079
         + (noise(p * 131.0) - 0.5) * 0.0042
         + (noise(p * 270.0) - 0.5) * 0.0022;
@@ -107,26 +109,23 @@ const relief = `
   }
 `;
 
-// phones read the land from a texture, since working it out takes about 30 noise lookups per pixel
-export const land = isMobile
-    ? `
+// working the land out takes dozens of noise lookups, so nearly everything reads it from a texture.
+// x is the height above the sea, yz its slope to the east and north, w patches of vegetation
+export const landLookup = `
   uniform sampler2D landMap;
 
   vec4 landAt(vec3 p) {
       vec2 uv = vec2(atan(p.z, p.x) / 6.28318530718 + 0.5, acos(clamp(p.y, -1.0, 1.0)) / 3.14159265359);
       return textureLod(landMap, uv, 0.0);
   }
+`;
 
-  float heightAt(vec3 p) { return 0.65 + landAt(p).x; }
-  vec3 reliefAt(vec3 p, float height) { return landAt(p).yzw; }
-  float mottle(vec3 p) { return landAt(p).w; }
-`
-    : `
-  ${terrain}
-  ${relief}
-  float heightAt(vec3 p) { return terrain(p); }
-  vec3 reliefAt(vec3 p, float height) { return computeRelief(p, height); }
-  float mottle(vec3 p) { return fbm(p * 5.0); }
+export const climate = `
+  // warmth at sea level, then rain
+  vec2 climateAt(vec3 p, float patches) {
+      float warmth = 1.04 - abs(p.y) * 1.0 + (noise(p * 3.0 + 7.0) - 0.5) * 0.24;
+      return vec2(warmth, noise(p * 2.4 + 21.0) * 0.72 + patches * 0.28);
+  }
 `;
 
 const fullScreenVertexShader = `
@@ -137,8 +136,13 @@ const fullScreenVertexShader = `
   }
 `;
 
-function drawInto(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget, fragmentShader: string) {
-    const material = new THREE.ShaderMaterial({ vertexShader: fullScreenVertexShader, fragmentShader });
+export function drawInto(
+    renderer: THREE.WebGLRenderer,
+    target: THREE.WebGLRenderTarget,
+    fragmentShader: string,
+    uniforms: Record<string, THREE.IUniform> = {},
+) {
+    const material = new THREE.ShaderMaterial({ vertexShader: fullScreenVertexShader, fragmentShader, uniforms });
     const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
     quad.frustumCulled = false;
 
@@ -150,9 +154,9 @@ function drawInto(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget
     quad.geometry.dispose();
 }
 
-export function drawLandMap(renderer: THREE.WebGLRenderer): THREE.Texture | null {
-    if (!isMobile) return null;
-    const target = new THREE.WebGLRenderTarget(2048, 1024, {
+export function drawLandMap(renderer: THREE.WebGLRenderer): THREE.Texture {
+    const width = isMobile ? 2048 : 4096;
+    const target = new THREE.WebGLRenderTarget(width, width / 2, {
         type: THREE.HalfFloatType,
         wrapS: THREE.RepeatWrapping,
         depthBuffer: false,
@@ -179,7 +183,7 @@ export function drawLandMap(renderer: THREE.WebGLRenderer): THREE.Texture | null
 }
 
 export const vertexShader = `
-  ${perlin}
+  ${landLookup}
 
   uniform float planetAmplitude;
   uniform float waterLevel;
@@ -190,7 +194,7 @@ export const vertexShader = `
 
   void main() {
       vPosition = position;
-      float height = fbm(normalize(vPosition));
+      float height = 0.65 + landAt(normalize(vPosition)).x;
 
       vec3 newPosition = position + normal * (max(waterLevel, height) - .65) * planetAmplitude;
       vWorld = (modelMatrix * vec4(newPosition, 1.0)).xyz;
@@ -202,8 +206,7 @@ export const vertexShader = `
 
 /** Land around the boat. Its flat polar mesh is wrapped onto the planet and raised by the full terrain. */
 const nearLandVertexShader = `
-  ${perlin}
-  ${land}
+  ${landLookup}
 
   uniform float planetAmplitude;
   uniform float waterLevel;
@@ -218,7 +221,7 @@ const nearLandVertexShader = `
       vec2 bearing = angle > 0.0 ? position.xz / angle : vec2(0.0);
       vPosition = planetFromSea * vec3(bearing.x * sin(angle), cos(angle), bearing.y * sin(angle));
 
-      vec3 raised = vPosition * (1.0 + (max(waterLevel, heightAt(vPosition)) - .65) * planetAmplitude);
+      vec3 raised = vPosition * (1.0 + (max(waterLevel, 0.65 + landAt(vPosition).x) - .65) * planetAmplitude);
       vWorld = (modelMatrix * vec4(raised, 1.0)).xyz;
       vSea = (seaFromPlanet * vec4(raised, 1.0)).xyz;
       gl_Position = projectionMatrix * modelViewMatrix * vec4(raised, 1.0);
@@ -245,11 +248,19 @@ export const fragmentShader = `
   uniform vec3 sunOnPlanet;
   varying vec3 vPosition;
   varying vec3 vWorld;
-  uniform mat3 planetFromSea;
 
 ${perlin}
-${land}
+${landLookup}
+${terrain}
 ${seaShading}
+
+  // the texture is too coarse for the shoreline
+  float heightAt(vec3 p) {
+      float height = landAt(p).x;
+      ${isMobile ? "" : "if (abs(height) < 0.008) return terrain(p);"}
+      return 0.65 + height;
+  }
+
 
   float easeInExpo(float x) {
     return x == 0. ? 0. : pow(2., 10. * x - 10.);
@@ -259,7 +270,7 @@ ${seaShading}
       float depth = clamp((waterLevel - height) / 0.16, 0.0, 1.0);
       vec3 color = mix(vec3(0.10, 0.62, 0.66), vec3(0.03, 0.33, 0.58), smoothstep(0.0, 0.22, depth));
       color = mix(color, vec3(0.012, 0.12, 0.33), smoothstep(0.12, 0.9, depth));
-      color *= 0.88 + 0.24 * mottle(p);
+      color *= 0.88 + 0.24 * landAt(p).w;
 
       vec2 ripple = vec2(noise(p * 170.0 + seconds * 0.3), noise(p.zxy * 170.0 - seconds * 0.3)) - 0.5;
       vec3 up = normalize(vWorld);
@@ -276,82 +287,155 @@ ${seaShading}
 
   const float TO_BOATS = ${(1 / SEA_UNIT).toFixed(1)};
 
-  float ground(vec2 q) {
-      return noise(q * 0.9) * 0.45 + noise(q * 2.3 + 5.0) * 0.3 + noise(q * 6.1) * 0.17 + noise(q * 15.0) * 0.08;
+  ${climate}
+
+  vec3 lava(vec3 p, vec3 solid, float bump, float cone) {
+      float crust = noise(solid * 210.0 + seconds * 0.05) * 0.45 + noise(solid * 480.0 - seconds * 0.07) * 0.3 + bump * 0.25;
+      float pool = 1.0 - smoothstep(${(CRATER * 0.5).toFixed(3)}, ${(CRATER * 0.85).toFixed(3)}, cone);
+      float path = abs(noise(p * 22.0 + noise(p * 60.0) * 0.5) - 0.5);
+      float width = 0.07 * (1.0 - smoothstep(0.12, 0.5, cone));
+      float flow = (1.0 - smoothstep(width * 0.4, width + 0.001, path)) * step(${CRATER.toFixed(3)}, cone) * (1.0 - smoothstep(0.3, 0.5, cone));
+      float heat = max(pool, flow) * (0.35 + 1.1 * smoothstep(0.35, 0.65, crust));
+      heat *= 0.85 + 0.15 * sin(seconds * 1.3 + p.x * 40.0);
+      return vec3(3.2, 0.62, 0.06) * heat + vec3(0.5, 0.07, 0.01) * (1.0 - smoothstep(0.05, 0.22, cone));
+  }
+
+  // the sine hash above falls apart this far from zero, so the finest detail counts in whole numbers
+  float speck(ivec3 cell) {
+      uvec3 n = uvec3(cell) * uvec3(1597334673u, 3812015801u, 2798796415u);
+      uint mixed = (n.x ^ n.y ^ n.z) * 1597334673u;
+      return float((mixed ^ (mixed >> 15)) & 0xffffu) / 65535.0;
+  }
+
+  float grit(vec3 x) {
+      ivec3 i = ivec3(floor(x));
+      vec3 f = fract(x);
+      vec3 u = f * f * (3.0 - 2.0 * f);
+      return mix(
+          mix(mix(speck(i), speck(i + ivec3(1, 0, 0)), u.x), mix(speck(i + ivec3(0, 1, 0)), speck(i + ivec3(1, 1, 0)), u.x), u.y),
+          mix(mix(speck(i + ivec3(0, 0, 1)), speck(i + ivec3(1, 0, 1)), u.x), mix(speck(i + ivec3(0, 1, 1)), speck(i + ivec3(1, 1, 1)), u.x), u.y),
+          u.z);
+  }
+
+  // an octave finer than a pixel turns into its average
+  float octave(vec3 q, float frequency, float pixel) {
+      float seen = 1.0 - smoothstep(0.25, 0.8, frequency * pixel);
+      return seen > 0.0 ? mix(0.5, grit(q * frequency), seen) : 0.5;
+  }
+
+  float ground(vec3 q, float pixel) {
+      return octave(q, 0.45, pixel) * 0.28 + octave(q, 1.1, pixel) * 0.3 + octave(q, 2.7, pixel) * 0.22
+        + octave(q, 6.5, pixel) * 0.13 + octave(q, 15.0, pixel) * 0.07;
   }
 
   vec3 landColor(vec3 p, float height) {
       vec3 east = normalize(cross(vec3(0.0, 1.0, 0.0001), p));
       vec3 north = cross(p, east);
-      vec3 relief = reliefAt(p, height);
+      vec3 relief = landAt(p).yzw;
       vec2 slope = relief.xy * planetAmplitude;
       vec3 normal = normalize(p - (east * slope.x + north * slope.y) * 0.8);
 
       float steep = 1.0 - dot(normal, p);
 
-      // detail for the ground around the boat, too fine to show from space
-      float near = closeUp * (1.0 - smoothstep(25.0, 110.0, length(vSea - seaCamera)));
-      vec2 q = vSea.xz + seaDrift + vSea.y * vec2(0.43, 0.61);
+      // detail too fine to show from space, laid out in 3D so it doesn't smear down cliffs
+      vec3 solid = p * (1.0 + (height - waterLevel) * planetAmplitude);
+      float range = length(vSea - seaCamera);
+      float near = 1.0 - smoothstep(70.0, 230.0, range);
+      vec3 q = solid * TO_BOATS;
       float bump = 0.5;
       if (near > 0.0) {
-        const float GAP = 0.09;
-        bump = ground(q);
-        vec2 lean = vec2(ground(q + vec2(GAP, 0.0)), ground(q + vec2(0.0, GAP))) - bump;
-        vec3 seaEast = planetFromSea * vec3(1.0, 0.0, 0.0);
-        vec3 seaSouth = planetFromSea * vec3(0.0, 0.0, 1.0);
-        float rough = mix(0.25, 1.0, smoothstep(0.1, 0.35, steep));
-        normal = normalize(normal - (seaEast * lean.x + seaSouth * lean.y) / GAP * 0.75 * rough * near);
+        float pixel = range * 0.0013;
+        float gap = max(0.09, pixel);
+        vec3 along = normalize(cross(normal, vec3(0.31, 0.87, 0.38)));
+        vec3 across = cross(normal, along);
+        bump = ground(q, pixel);
+        vec2 lean = vec2(ground(q + along * gap, pixel), ground(q + across * gap, pixel)) - bump;
+        float rough = mix(0.3, 1.0, smoothstep(0.1, 0.35, steep));
+        normal = normalize(normal - (along * lean.x + across * lean.y) / gap * 0.75 * rough * near);
       }
 
       float altitude = (height - waterLevel) / 0.15;
       steep += (bump - 0.5) * 0.16 * near;
       float patches = relief.z;
-      float speckle = noise(p * 420.0) * 0.6 + noise(p * 900.0) * 0.4;
+      float speckle = noise(solid * 420.0) * 0.6 + noise(solid * 900.0) * 0.4;
+      float cone = volcanoAt(p);
 
-      vec3 forest = mix(vec3(0.012, 0.045, 0.012), vec3(0.035, 0.095, 0.022), speckle);
-      vec3 grass = mix(vec3(0.10, 0.16, 0.035), vec3(0.17, 0.21, 0.06), speckle);
-      vec3 scrub = mix(vec3(0.25, 0.20, 0.10), vec3(0.36, 0.29, 0.16), speckle);
-      vec3 rock = mix(vec3(0.13, 0.105, 0.085), vec3(0.30, 0.26, 0.22), noise(p * 150.0) * 0.6 + speckle * 0.4);
+      vec2 weather = climateAt(p, patches);
+      float warmth = weather.x - max(altitude, 0.0) * 0.6;
+      float rain = weather.y + 0.3 * (1.0 - smoothstep(0.45, 0.8, cone));
+      float hot = smoothstep(0.52, 0.64, warmth);
+      float cold = 1.0 - smoothstep(0.2, 0.34, warmth);
+
+      vec3 jungle = mix(vec3(0.008, 0.062, 0.016), vec3(0.03, 0.15, 0.022), speckle);
+      vec3 savanna = mix(vec3(0.34, 0.27, 0.075), vec3(0.47, 0.37, 0.12), speckle);
+      float dunes = sin(dot(p, vec3(310.0, 90.0, 260.0)) + noise(p * 34.0) * 9.0) * 0.5 + 0.5;
+      vec3 desert = mix(vec3(0.66, 0.34, 0.12), vec3(0.86, 0.53, 0.23), dunes * 0.6 + speckle * 0.4);
+      vec3 grass = mix(vec3(0.10, 0.20, 0.035), vec3(0.19, 0.29, 0.06), speckle);
+      vec3 forest = mix(vec3(0.014, 0.065, 0.02), vec3(0.04, 0.115, 0.03), speckle);
+      vec3 tundra = mix(vec3(0.17, 0.17, 0.10), vec3(0.30, 0.25, 0.15), speckle);
+
+      vec3 tropics = mix(desert, savanna, smoothstep(0.36, 0.43, rain));
+      tropics = mix(tropics, jungle, smoothstep(0.48, 0.56, rain));
+      vec3 temperate = mix(grass, forest, smoothstep(0.44, 0.54, rain));
+      vec3 color = mix(mix(temperate, tropics, hot), tundra, cold);
+
+      float strata = noise(altitude * 46.0 + noise(p * 18.0) * 3.0 + (bump - 0.5) * near);
+      float dry = hot * (1.0 - smoothstep(0.36, 0.46, rain));
+      vec3 rock = mix(vec3(0.13, 0.105, 0.085), vec3(0.30, 0.26, 0.22), noise(solid * 150.0) * 0.6 + speckle * 0.4);
+      rock = mix(rock, mix(vec3(0.38, 0.12, 0.045), vec3(0.68, 0.33, 0.15), strata), dry);
+      vec3 basalt = mix(vec3(0.028, 0.024, 0.026), vec3(0.10, 0.085, 0.08), speckle);
+      rock = mix(rock, basalt, 1.0 - smoothstep(0.4, 0.6, cone));
 
       float wander = (patches - 0.5) * 0.7;
-      vec3 color = mix(grass, forest, smoothstep(0.44, 0.56, patches));
-      color = mix(color, scrub, smoothstep(0.22, 0.42, altitude + wander * 0.7));
-      color = mix(color, rock, max(smoothstep(0.42, 0.62, altitude + wander * 0.5), smoothstep(0.16, 0.36, steep)));
-      color = mix(color, vec3(0.78, 0.84, 0.92), smoothstep(0.66, 0.76, altitude + wander * 0.35) * (1.0 - smoothstep(0.3, 0.55, steep)));
+      color = mix(color, rock, max(smoothstep(0.42, 0.62, altitude + wander * 0.5), smoothstep(0.13, 0.3, steep)));
+      color = mix(color, basalt, 1.0 - smoothstep(0.22, 0.4, cone + wander * 0.5));
+      float snow = 1.0 - smoothstep(0.1, 0.17, warmth + wander * 0.12);
+      snow *= 1.0 - 0.8 * smoothstep(0.32, 0.55, steep);
+      snow *= smoothstep(0.5, 0.8, cone);
+      color = mix(color, vec3(0.80, 0.87, 0.96) * (0.9 + 0.15 * speckle), snow);
       color *= mix(1.0, 0.55 + 0.9 * bump, near);
 
-      vec3 sand = vec3(0.62, 0.50, 0.32) * (0.85 + 0.25 * speckle);
+      float river = riverAt(p);
+      float bank = mix(0.0045, 0.0012, smoothstep(0.0, 0.42, altitude));
+      float flowing = smoothstep(0.35, 0.6, cone) * (1.0 - smoothstep(0.34, 0.45, altitude)) * (1.0 - dry * 0.6) * (1.0 - snow);
+      float lush = (1.0 - smoothstep(bank, bank * 4.5, river)) * flowing;
+      color = mix(color, mix(forest, jungle, hot) * 1.3, lush * 0.8);
+      float water = (1.0 - smoothstep(bank * 0.75, bank, river)) * flowing;
+      color = mix(color, vec3(0.025, 0.20, 0.30), water);
+
+      vec3 sand = mix(vec3(0.62, 0.50, 0.32), vec3(0.74, 0.81, 0.90), 1.0 - smoothstep(0.1, 0.22, warmth)) * (0.85 + 0.25 * speckle);
+      sand = mix(sand, basalt * 1.6, 1.0 - smoothstep(0.45, 0.6, cone));
       float beach = 1.0 - smoothstep(0.012, 0.035, altitude + (speckle - 0.5) * 0.012);
       if (closeUp > 0.0) {
-        float rise = (height - waterLevel) * planetAmplitude * TO_BOATS;
+        float rise = max((height - waterLevel) * planetAmplitude * TO_BOATS, vSea.y + dot(vSea.xz, vSea.xz) * ${(SEA_UNIT / 2).toFixed(5)});
         float width = mix(0.5, 3.4, smoothstep(0.35, 0.65, noise(p * 60.0)));
         float narrow = 1.0 - smoothstep(width * 0.6, width, rise + (bump - 0.5) * 1.6);
         vec3 stone = mix(vec3(0.07, 0.062, 0.055), vec3(0.24, 0.215, 0.18), bump);
         float crag = smoothstep(0.3, 0.5, steep + (bump - 0.5) * 0.35);
-        float boulders = smoothstep(0.62, 0.68, noise(q * 1.15 + 31.0) + (bump - 0.5) * 0.25) * (1.0 - smoothstep(1.2, 2.6, rise));
+        float boulders = smoothstep(0.62, 0.68, grit(q * 1.15 + 31.0) + (bump - 0.5) * 0.25) * (1.0 - smoothstep(1.2, 2.6, rise));
 
         color = mix(color, stone, closeUp * crag * (1.0 - smoothstep(3.0, 9.0, rise)));
         sand = mix(sand, sand * (0.8 + 0.4 * bump), near);
         sand = mix(sand, stone, closeUp * max(crag, boulders * near));
         beach = mix(beach, narrow, closeUp);
 
-        float tide = 0.32 + 0.1 * sin(seconds * 0.7 + noise(q * 0.35) * 5.0) + (bump - 0.5) * 0.5;
+        float tide = 0.32 + 0.1 * sin(seconds * 0.7 + grit(q * 0.35) * 5.0) + (bump - 0.5) * 0.5;
         float wet = closeUp * (1.0 - smoothstep(tide, tide + 0.35, rise));
         sand *= mix(1.0, 0.42, wet);
-        float weed = smoothstep(0.55, 0.7, noise(q * 3.0)) * smoothstep(0.35, 0.0, abs(rise - tide - 0.55));
+        float weed = smoothstep(0.55, 0.7, grit(q * 3.0)) * smoothstep(0.35, 0.0, abs(rise - tide - 0.55));
         sand = mix(sand, vec3(0.05, 0.04, 0.02), weed * 0.6 * near);
       }
       color = mix(color, sand, beach);
 
       float sunlight = max(dot(normal, sunOnPlanet), 0.0);
       color *= sunlight * vec3(1.75, 1.62, 1.42) + vec3(0.26, 0.34, 0.46);
+      if (cone < 0.5) color += lava(p, solid, bump, cone);
 
       vec3 up = normalize(vWorld);
       float rim = pow(1.0 - max(dot(up, normalize(cameraPosition - vWorld)), 0.0), 3.0);
       color = mix(color, vec3(0.16, 0.34, 0.62), 0.35 * rim * (1.0 - closeUp));
 
       vec3 away = vSea - seaCamera;
-      float range = length(away);
       color = mix(color, sky(normalize(vec3(away.x, 0.015 * range, away.z))), closeUp * 0.6 * smoothstep(12.0, 90.0, range) * (1.0 - smoothstep(0.3, 0.7, -away.y / range)));
       return pow(1.0 - exp(-color * 1.5), vec3(1.0 / 2.2));
   }
@@ -461,26 +545,32 @@ const SHORE = 0.008;
 // room for the camera to circle a boat
 const SEA_ROOM = 0.01;
 
-/** Heights read back from the same noise the planet is drawn with. */
+/** Heights read back from the texture the planet is drawn with. */
 export class TerrainMap {
     private readonly pixels = new Uint8Array(4 * MAP_WIDTH * MAP_HEIGHT);
 
-    constructor(renderer: THREE.WebGLRenderer, private readonly waterLevel: number, private readonly amplitude: number) {
+    constructor(
+        renderer: THREE.WebGLRenderer,
+        landMap: THREE.Texture,
+        private readonly waterLevel: number,
+        private readonly amplitude: number,
+    ) {
         const target = new THREE.WebGLRenderTarget(MAP_WIDTH, MAP_HEIGHT, { depthBuffer: false });
         drawInto(
             renderer,
             target,
             `
         varying vec2 vUv;
-        ${perlin}
+        ${landLookup}
 
         void main() {
           float phi = vUv.x * 2.0 * 3.14159265359;
           float theta = vUv.y * 3.14159265359;
-          float height = fbm(vec3(sin(theta) * cos(phi), sin(theta) * sin(phi), cos(theta))) * 255.0;
+          float height = (0.65 + landAt(vec3(sin(theta) * cos(phi), sin(theta) * sin(phi), cos(theta))).x) * 255.0;
           gl_FragColor = vec4(floor(height) / 255.0, fract(height), 0.0, 1.0);
         }
       `,
+            { landMap: { value: landMap } },
         );
         renderer.readRenderTargetPixels(target, 0, 0, MAP_WIDTH, MAP_HEIGHT, this.pixels);
         target.dispose();

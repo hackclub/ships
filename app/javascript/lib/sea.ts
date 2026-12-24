@@ -245,7 +245,7 @@ export function polarGrid(size: number, rings: number, segments: number, crowdin
     return geometry;
 }
 
-/** land holds the noise and height functions, so the sea knows how deep it is. */
+/** land reads the height of the ground, so the sea knows how deep it is. */
 export function buildSeaPatch(noise: string, land: string, planet: Record<string, THREE.IUniform>): THREE.Mesh {
     const geometry = polarGrid(PATCH_RADIUS, isMobile ? 90 : 160, isMobile ? 128 : 224, 1.6);
 
@@ -270,7 +270,7 @@ export function buildSeaPatch(noise: string, land: string, planet: Record<string
         float radius = length(position.xz);
         float fade = 1.0 - smoothstep(${glsl(FADE[0])}, ${glsl(FADE[1])}, radius);
         vec3 spot = normalize(planetFromSea * vec3(position.x, ${glsl(1 / SEA_UNIT)}, position.z));
-        vDepth = (waterLevel - heightAt(spot)) * planetAmplitude * ${glsl(1 / SEA_UNIT)};
+        vDepth = (waterLevel - 0.65 - landAt(spot).x) * planetAmplitude * ${glsl(1 / SEA_UNIT)};
         fade *= mix(0.3, 1.0, smoothstep(0.0, 5.0, vDepth));
         float curve = radius * radius * ${glsl(SEA_UNIT / 2)};
         vSea = vec3(position.x, (sea.z - ${glsl(swellMean)}) * fade * closeUp - curve, position.z);

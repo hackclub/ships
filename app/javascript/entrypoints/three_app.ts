@@ -7,7 +7,7 @@ import {
     vertexShader,
     TerrainMap,
     drawLandMap,
-    land,
+    landLookup,
     buildNearLand,
     vertexIdentityShader,
     fragmentAtmosphereShader,
@@ -15,6 +15,7 @@ import {
 } from "../lib/gpu";
 import { prepareBoatGeometry } from "../lib/boat";
 import { Fleet } from "../lib/fleet";
+import { Flora } from "../lib/flora";
 import { isMobile } from "../lib/device";
 import { Helm } from "../lib/helm";
 import { Pace } from "../lib/pace";
@@ -180,7 +181,8 @@ async function buildScene() {
 
     const planet = new THREE.Group();
     const nearLand = buildNearLand(material);
-    planet.add(sphere, nearLand);
+    const flora = new Flora(renderer, material.uniforms);
+    planet.add(sphere, nearLand, flora.group);
     planet.rotation.z = Utils.rad(23.5);
     camera.position.z = 2;
 
@@ -218,7 +220,7 @@ async function buildScene() {
 
     const sea = new THREE.Group();
     sea.scale.setScalar(SEA_UNIT);
-    const seaPatch = buildSeaPatch(perlin, perlin + land, material.uniforms);
+    const seaPatch = buildSeaPatch(perlin, landLookup, material.uniforms);
     sea.add(seaPatch);
     // nearest first, so hidden pixels are skipped
     seaPatch.renderOrder = 1;
@@ -245,7 +247,7 @@ async function buildScene() {
         return prepareBoatGeometry((gltf.scene.children[0] as THREE.Mesh).geometry);
     };
 
-    const terrain = new TerrainMap(renderer, waterLevel(), planetAmplitude());
+    const terrain = new TerrainMap(renderer, material.uniforms.landMap.value, waterLevel(), planetAmplitude());
     const fleet = new Fleet(terrain.waterPoints(shipsData.length, 0.0125), shipsData.map(getShipColor), perlin);
     sea.add(fleet.group);
     let boatsOnGlobe = false;
@@ -480,6 +482,8 @@ async function buildScene() {
         sphere.visible = !nearLand.visible;
         seaCamera.value.copy(camera.position).applyMatrix4(seaFromWorld.value);
 
+        flora.update(scrollPos, camera.position.clone().applyMatrix4(planetFromWorld));
+
         const spaceSun = material.uniforms.sunDirection.value.copy(overheadSun).applyQuaternion(helm.frame);
         const sunDirection = spaceSun.clone().lerp(closeSun.clone().applyQuaternion(helm.frame), scrollPos).normalize();
         material.uniforms.sunOnPlanet.value.copy(sunDirection).transformDirection(planetFromWorld);
@@ -570,5 +574,6 @@ async function buildScene() {
             });
         }
     }
+    await renderer.compileAsync(scene, camera);
     renderer.setAnimationLoop(render);
 }
