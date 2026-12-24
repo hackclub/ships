@@ -2,6 +2,9 @@ ENV["RAILS_ENV"] ||= "test"
 require_relative "../config/environment"
 require "rails/test_help"
 
+# parallel workers would each start a build, and vite refuses the second one
+ViteRuby.commands.build
+
 module ActiveSupport
   class TestCase
     # Run tests in parallel with specified workers
