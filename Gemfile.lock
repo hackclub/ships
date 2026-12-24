@@ -257,6 +257,8 @@ GEM
       racc (~> 1.4)
     nokogiri (1.19.7-arm-linux-musl)
       racc (~> 1.4)
+    nokogiri (1.19.7-arm64-darwin)
+      racc (~> 1.4)
     nokogiri (1.19.7-x86_64-linux-gnu)
       racc (~> 1.4)
     nokogiri (1.19.7-x86_64-linux-musl)
@@ -307,6 +309,7 @@ GEM
     pg (1.7.1)
     pg (1.7.1-aarch64-linux)
     pg (1.7.1-aarch64-linux-musl)
+    pg (1.7.1-arm64-darwin)
     pg (1.7.1-x86_64-linux)
     pg (1.7.1-x86_64-linux-musl)
     pp (0.6.4)
@@ -316,6 +319,7 @@ GEM
     prism (2.3.0-aarch64-linux-musl)
     prism (2.3.0-arm-linux-gnu)
     prism (2.3.0-arm-linux-musl)
+    prism (2.3.0-arm64-darwin)
     prism (2.3.0-x86_64-linux-gnu)
     prism (2.3.0-x86_64-linux-musl)
     propshaft (1.3.2)
@@ -460,6 +464,7 @@ GEM
     sqlite3 (2.10.2-aarch64-linux-musl)
     sqlite3 (2.10.2-arm-linux-gnu)
     sqlite3 (2.10.2-arm-linux-musl)
+    sqlite3 (2.10.2-arm64-darwin)
     sqlite3 (2.10.2-x86_64-linux-gnu)
     sqlite3 (2.10.2-x86_64-linux-musl)
     sshkit (1.25.1)
@@ -479,6 +484,7 @@ GEM
     thor (1.5.0)
     thruster (0.1.29)
     thruster (0.1.29-aarch64-linux)
+    thruster (0.1.29-arm64-darwin)
     thruster (0.1.29-x86_64-linux)
     timeout (0.6.1)
     tsort (0.2.0)
@@ -530,6 +536,7 @@ PLATFORMS
   aarch64-linux-musl
   arm-linux-gnu
   arm-linux-musl
+  arm64-darwin-27
   x86_64-linux
   x86_64-linux-gnu
   x86_64-linux-musl
