@@ -4,5 +4,6 @@ class RefreshYswsEntriesExportJob < ApplicationJob
 
   def perform
     [ true, false ].each { |boba| YswsEntriesExport.new(all: true, boba: boba).refresh }
+    ShipsExport.refresh if SyncState.ready?
   end
 end

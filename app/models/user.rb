@@ -3,8 +3,11 @@ class User < ApplicationRecord
   has_many :webhook_subscriptions, dependent: :destroy
   has_many :elo_matches, dependent: :destroy
   has_many :project_ratings, dependent: :destroy
+  has_many :api_keys, dependent: :destroy
+  has_many :webhooks, dependent: :destroy
 
   before_create :generate_api_key
+  after_save(if: -> { email.present? && (saved_change_to_slack_id? || saved_change_to_display_name_from_slack?) }) { ShipSync.touch(email) }
 
   # Finds or creates a user from OmniAuth callback data.
   #

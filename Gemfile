@@ -60,8 +60,8 @@ group :test do
   # Use system testing [https://guides.rubyonrails.org/testing.html#system-testing]
   gem "capybara"
   gem "selenium-webdriver"
-  # SQLite for test environment
-  gem "sqlite3"
+  # validates api responses against config/openapi/v2.yml
+  gem "json_schemer"
 end
 
 gem "flipper", "~> 1.3"
@@ -73,6 +73,8 @@ gem "omniauth_openid_connect"
 gem "omniauth-oauth2"
 gem "omniauth-rails_csrf_protection"
 gem "rack-attack"
+gem "rack-cors"
+gem "cloudflare-rails", "~> 8.1", group: :production
 gem "blazer"
 gem "faraday-net_http_persistent", "~> 2.0"
 gem "vite_rails", "~> 3.0"

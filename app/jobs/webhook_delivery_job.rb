@@ -28,7 +28,7 @@ class WebhookDeliveryJob < ApplicationJob
     status = WebhookUrl.new(url).post(payload.to_json)
 
     Rails.logger.info("Webhook delivered to #{url}: #{status}")
-  rescue WebhookUrl::Unsafe, SystemCallError, SocketError, IOError, Timeout::Error, OpenSSL::SSL::SSLError, Net::ProtocolError, Net::HTTPBadResponse => e
+  rescue WebhookUrl::Unsafe, *WebhookUrl::CONNECTION_ERRORS => e
     Rails.logger.error("Webhook delivery failed to #{url}: #{e.message}")
   end
 

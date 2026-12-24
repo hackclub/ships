@@ -4,45 +4,95 @@
   <div class="page-head">
     <div>
       <h1>Ships API</h1>
-      <p class="lede">Every endpoint returns JSON. Paths start from <code><%= request.base_url %></code>.</p>
+      <p class="lede">
+        Every project shipped to a Hack Club YSWS program, as JSON. Paths start from <code><%= request.base_url %>/api/v2</code>.
+        This version is in beta. <%= link_to "v1", docs_v1_path %> still works.
+      </p>
+      <%= link_to "OpenAPI file", "/api/v2/openapi.json" %>
     </div>
   </div>
 
-  <% if logged_in? %>
-    <section class="access">
-      <h2>Your API key</h2>
-      <p>Send it in a header with each request: <code>Authorization: Bearer YOUR_API_KEY</code></p>
-      <div class="actions">
-        <%= copy_button "Copy API key", current_user.api_key, class: "button-primary" %>
-        <%= button_to "Replace API key", regenerate_api_key_path, class: "button", form: { data: { turbo_confirm: "Your current key will stop working right away. Replace it?" } } %>
-        <%= copy_button "Copy cookie header", "Cookie: #{request.headers["Cookie"]}" %>
-      </div>
-      <p class="muted">The cookie header works too, but it signs in as you. Don't share it.</p>
+  <% if logged_in? && !impersonating? %>
+    <section class="access" id="keys">
+      <h2>Your API keys</h2>
+      <% if @api_key&.persisted? %>
+        <p>Copy your new key now. You won't be able to see it again.</p>
+        <p><code class="new-key"><%= @api_key.token %></code></p>
+        <div class="actions"><%= copy_button "Copy API key", @api_key.token, class: "button-primary" %></div>
+      <% end %>
+
+      <% keys = current_user.api_keys.select(&:persisted?).sort_by(&:id) %>
+      <% if keys.any? %>
+        <ul class="keys">
+          <% keys.each do |key| %>
+            <li>
+              <span>
+                <%= key.name %> <span class="muted">ends in <code><%= key.last_four %></code>, <%= key.scopes.to_sentence %>,
+                <%= key.last_used_at ? "used #{time_ago_in_words(key.last_used_at)} ago" : "never used" %></span>
+              </span>
+              <%= button_to "Delete", api_key_path(key), method: :delete, class: "button", form: { data: { turbo_confirm: "Anything using this key will stop working right away. Delete it?" } } %>
+            </li>
+          <% end %>
+        </ul>
+      <% end %>
+
+      <%= form_with scope: :api_key, url: api_keys_path, class: "actions", data: { turbo: false } do |form| %>
+        <%= form.text_field :name, value: nil, placeholder: "What is it for?", required: true, maxlength: 100, aria: { label: "Name" } %>
+        <% ApiKey::SCOPES.each do |scope| %>
+          <label><%= check_box_tag "api_key[scopes][]", scope, scope == "read", id: "scope_#{scope}" %> <%= scope %></label>
+        <% end %>
+        <%= form.submit "Create API key", class: "button button-primary" %>
+      <% end %>
     </section>
   <% end %>
 
-  <% @endpoints.each do |endpoint| %>
-    <section class="endpoint">
-      <h2><code><%= endpoint[:method] %> <%= endpoint[:path] %></code></h2>
-      <p><%= endpoint[:description] %> <span class="muted"><%= endpoint_access(endpoint) %>.</span></p>
-      <div class="table-scroll">
-        <table>
-          <thead><tr><th>Field</th><th>Type</th><th>What it is</th></tr></thead>
-          <tbody>
-            <% endpoint[:response].each do |field| %>
-              <tr>
-                <td><code><%= field[:field] %></code></td>
-                <td class="muted"><code><%= field[:type] %></code></td>
-                <td><%= field[:description] %></td>
-              </tr>
-            <% end %>
-          </tbody>
-        </table>
-      </div>
-      <div class="actions">
-        <%= copy_button "Copy as cURL", curl_command(endpoint) %>
-        <%= link_to "Open in browser", endpoint[:path], target: "_blank", rel: "noopener" %>
-      </div>
-    </section>
+  <section class="endpoint">
+    <h2>Basics</h2>
+    <p>
+      Results are in <code>data</code>, and missing values are <code>null</code>. Lists have a <code>pagination</code> object: pass its <code>next_cursor</code> back as <code>cursor</code> to get the next page.
+      New fields can appear at any time, so ignore the ones you don't know.
+    </p>
+    <p>
+      You don't need a key to read public data, but you get more requests with one: 600 a minute instead of 60, or 120 instead of 30 for search. Exports are limited to 10 an hour.
+      The <code>X-RateLimit-Remaining</code> and <code>X-RateLimit-Reset</code> headers tell you where you stand. Send your key as <code>Authorization: Bearer YOUR_API_KEY</code>.
+    </p>
+    <p>
+      Errors look like <code>{"error": {"code": "not_found", "message": "Not found", "param": null, "request_id": "..."}}</code>. Match on <code>code</code>, not on <code>message</code>.
+    </p>
+    <p>
+      Webhooks are signed. <code>Ships-Signature</code> is <code>t=TIME,v1=SIGNATURE</code>, where the signature is the hex HMAC-SHA256 of <code>TIME.BODY</code> using the webhook's secret. Check it, and ignore old times.
+      Failed deliveries are tried again for about a day.
+    </p>
+  </section>
+
+  <% ApiSpec.document["tags"].pluck("name").each do |tag| %>
+    <h2 class="endpoint-group"><%= tag %></h2>
+    <% each_api_operation(tag) do |method, path, operation| %>
+      <section class="endpoint">
+        <h3><code><%= method %> <%= path %></code></h3>
+        <p><%= operation["summary"] %>. <%= operation["description"] %> <span class="muted"><%= api_operation_access(operation) %>.</span></p>
+        <% [ [ "Send", api_inputs(operation) ], [ "Get back", api_outputs(operation) ] ].each do |title, fields| %>
+          <% next if fields.blank? %>
+          <details>
+            <summary><%= title %></summary>
+            <div class="table-scroll">
+              <table>
+                <thead><tr><th>Field</th><th>Type</th><th>What it is</th></tr></thead>
+                <tbody>
+                  <% fields.each do |field| %>
+                    <tr>
+                      <td><code><%= field[:name] %></code><%= " (required)" if field[:required] %></td>
+                      <td class="muted"><code><%= api_type(field[:schema]) %></code></td>
+                      <td><%= field[:text] %></td>
+                    </tr>
+                  <% end %>
+                </tbody>
+              </table>
+            </div>
+          </details>
+        <% end %>
+        <div class="actions"><%= copy_button "Copy as cURL", api_curl(method, path, operation) %></div>
+      </section>
+    <% end %>
   <% end %>
 </main>

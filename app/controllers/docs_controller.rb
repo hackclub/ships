@@ -1,15 +1,18 @@
 class DocsController < ApplicationController
   before_action :require_login, only: [ :regenerate_api_key ]
 
-  # Displays API documentation.
+  # Displays the v2 documentation, built from config/openapi/v2.yml.
   def index
+  end
+
+  def v1
     @endpoints = build_endpoints
   end
 
   # Regenerates the current user's API key.
   def regenerate_api_key
     current_user.regenerate_api_key!
-    redirect_to docs_path, notice: "API key replaced."
+    redirect_to docs_v1_path, notice: "API key replaced."
   end
 
   private
@@ -21,7 +24,7 @@ class DocsController < ApplicationController
         method: "GET",
         path: "/api/v1/ysws_entries",
         auth: false,
-        description: "Returns all YSWS project entries (cached 5 min).",
+        description: "Returns all YSWS project entries from the last 3 months, or all of them with ?all=true (cached 10 min).",
         response: [
           { field: "id", type: "string", description: "Airtable record ID" },
           { field: "ysws", type: "string", description: "YSWS program name" },
@@ -31,7 +34,6 @@ class DocsController < ApplicationController
           { field: "demo_url", type: "string|null", description: "Live demo URL" },
           { field: "description", type: "string|null", description: "Project description" },
           { field: "github_username", type: "string|null", description: "GitHub username" },
-          { field: "heard_through", type: "string|null", description: "How they heard about YSWS" },
           { field: "hours", type: "number|null", description: "Hours spent on project" },
           { field: "screenshot_url", type: "string|null", description: "Screenshot URL" }
         ]
@@ -40,7 +42,7 @@ class DocsController < ApplicationController
         method: "GET",
         path: "/api/v1/stats",
         auth: false,
-        description: "Returns global statistics for all projects (cached 5 min).",
+        description: "Returns global statistics for all projects (cached 15 min).",
         response: [
           { field: "total_projects", type: "integer", description: "Total number of projects" },
           { field: "total_hours", type: "number", description: "Sum of all hours spent" },

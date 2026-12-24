@@ -15,11 +15,12 @@ class HackclubAirtable
     #
     # @param table_name [String] The table name.
     # @param fields [Array<String>, nil] Only fetch these fields.
-    def each_page(table_name, fields: nil)
+    # @param params [Hash] More query parameters, like a sort order.
+    def each_page(table_name, fields: nil, params: {})
       offset = nil
 
       loop do
-        body = get_page(table_name, { fields: fields, offset: offset }.compact)
+        body = get_page(table_name, { **params, fields: fields, offset: offset }.compact)
         yield body["records"] || []
         offset = body["offset"]
         break if offset.blank?

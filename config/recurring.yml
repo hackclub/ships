@@ -24,3 +24,14 @@ production:
     class: RefreshYswsEntriesExportJob
     queue: default
     schedule: every hour at minute 30
+  recent_ships:
+    class: RecentShipsJob
+    queue: default
+    schedule: every 5 minutes
+  fines:
+    class: FinesJob
+    queue: default
+    schedule: every hour at minute 20
+  clear_webhook_deliveries:
+    command: "WebhookDelivery.where(created_at: ...WebhookDelivery::KEPT_FOR.ago).delete_all"
+    schedule: every day at 5am

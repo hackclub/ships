@@ -80,7 +80,7 @@ class SessionsController < ApplicationController
 
     profile = data.dig("user", "profile") || {}
     display_name = profile["display_name"].presence || profile["real_name"].presence
-    user.update_column(:display_name_from_slack, display_name) if display_name.present?
+    user.update!(display_name_from_slack: display_name) if display_name.present?
   rescue StandardError => e
     Rails.logger.error "[SessionsController] Failed to fetch Slack display name: #{e.message}"
   end

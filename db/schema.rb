@@ -10,9 +10,10 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_21_050000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_24_160100) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
+  enable_extension "pg_trgm"
 
   create_table "active_storage_attachments", force: :cascade do |t|
     t.bigint "blob_id", null: false
@@ -40,6 +41,20 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_21_050000) do
     t.bigint "blob_id", null: false
     t.string "variation_digest", null: false
     t.index ["blob_id", "variation_digest"], name: "index_active_storage_variant_records_uniqueness", unique: true
+  end
+
+  create_table "api_keys", force: :cascade do |t|
+    t.bigint "user_id", null: false
+    t.string "name", null: false
+    t.string "token_digest", null: false
+    t.string "last_four", null: false
+    t.string "scopes", default: ["read"], null: false, array: true
+    t.datetime "expires_at"
+    t.datetime "last_used_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["token_digest"], name: "index_api_keys_on_token_digest", unique: true
+    t.index ["user_id"], name: "index_api_keys_on_user_id"
   end
 
   create_table "audits1984_audits", force: :cascade do |t|
@@ -159,6 +174,20 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_21_050000) do
     t.index ["winner_project_id"], name: "index_elo_matches_on_winner_project_id"
   end
 
+  create_table "fines", force: :cascade do |t|
+    t.string "transaction_id", null: false
+    t.integer "amount_cents", null: false
+    t.string "memo", null: false
+    t.date "date", null: false
+    t.string "program_slug"
+    t.string "program_name"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["date"], name: "index_fines_on_date"
+    t.index ["program_slug"], name: "index_fines_on_program_slug"
+    t.index ["transaction_id"], name: "index_fines_on_transaction_id", unique: true
+  end
+
   create_table "flipper_features", force: :cascade do |t|
     t.datetime "created_at", null: false
     t.string "key", null: false
@@ -188,6 +217,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_21_050000) do
     t.index ["user_id"], name: "index_project_ratings_on_user_id"
   end
 
+  create_table "sync_states", force: :cascade do |t|
+    t.string "name", null: false
+    t.datetime "finished_at"
+    t.bigint "cursor"
+    t.index ["name"], name: "index_sync_states_on_name", unique: true
+  end
+
   create_table "users", force: :cascade do |t|
     t.text "access_token_ciphertext"
     t.text "address"
@@ -205,6 +241,24 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_21_050000) do
     t.datetime "updated_at", null: false
     t.string "verification_status"
     t.index ["api_key"], name: "index_users_on_api_key", unique: true
+    t.index ["email"], name: "index_users_on_email"
+    t.index ["slack_id"], name: "index_users_on_slack_id"
+  end
+
+  create_table "webhook_deliveries", force: :cascade do |t|
+    t.bigint "webhook_id", null: false
+    t.uuid "event_id", null: false
+    t.string "event", null: false
+    t.jsonb "payload", null: false
+    t.string "status", default: "pending", null: false
+    t.integer "attempts", default: 0, null: false
+    t.integer "response_code"
+    t.string "error"
+    t.datetime "last_attempt_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["created_at"], name: "index_webhook_deliveries_on_created_at"
+    t.index ["webhook_id"], name: "index_webhook_deliveries_on_webhook_id"
   end
 
   create_table "webhook_subscriptions", force: :cascade do |t|
@@ -217,6 +271,20 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_21_050000) do
     t.bigint "user_id", null: false
     t.index ["user_id", "event_type"], name: "index_webhook_subscriptions_on_user_id_and_event_type"
     t.index ["user_id"], name: "index_webhook_subscriptions_on_user_id"
+  end
+
+  create_table "webhooks", force: :cascade do |t|
+    t.bigint "user_id", null: false
+    t.string "url"
+    t.boolean "slack_dm", default: false, null: false
+    t.string "events", default: [], null: false, array: true
+    t.string "scope", default: "mine", null: false
+    t.string "program_slug"
+    t.text "secret_ciphertext"
+    t.boolean "active", default: true, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["user_id"], name: "index_webhooks_on_user_id"
   end
 
   create_table "ysws_project_entries", force: :cascade do |t|
@@ -247,23 +315,48 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_21_050000) do
     t.datetime "updated_at", null: false
     t.boolean "viral_notified", default: false, null: false
     t.string "ysws"
+    t.string "canonical_code_url"
+    t.string "repo_key"
+    t.string "repo_name"
+    t.string "github_login"
+    t.string "program_slug"
+    t.string "country_code"
+    t.jsonb "screenshots", default: [], null: false
+    t.boolean "announced", default: false, null: false
+    t.datetime "synced_at"
+    t.datetime "changed_at", default: -> { "CURRENT_TIMESTAMP" }, null: false
+    t.bigserial "change_seq", null: false
+    t.virtual "search_vector", type: :tsvector, as: "(((setweight(to_tsvector('english'::regconfig, regexp_replace((COALESCE(repo_name, ''::character varying))::text, '[-_.]+'::text, ' '::text, 'g'::text)), 'A'::\"char\") || setweight(to_tsvector('english'::regconfig, (COALESCE(ysws, ''::character varying))::text), 'B'::\"char\")) || setweight(to_tsvector('english'::regconfig, (COALESCE(github_login, ''::character varying))::text), 'B'::\"char\")) || setweight(to_tsvector('english'::regconfig, COALESCE(description, ''::text)), 'C'::\"char\"))", stored: true
     t.index ["airtable_id"], name: "index_ysws_project_entries_on_airtable_id", unique: true
     t.index ["approved_at"], name: "index_ysws_project_entries_on_approved_at"
+    t.index ["canonical_code_url"], name: "index_ysws_project_entries_on_canonical_code_url", using: :hash
+    t.index ["change_seq"], name: "index_ysws_project_entries_on_change_seq", unique: true
+    t.index ["changed_at"], name: "index_ysws_project_entries_on_changed_at"
     t.index ["country"], name: "index_ysws_project_entries_on_country"
+    t.index ["country_code"], name: "index_ysws_project_entries_on_country_code"
     t.index ["deleted_at"], name: "index_ysws_project_entries_on_deleted_at"
     t.index ["elo_rating"], name: "index_ysws_project_entries_on_elo_rating"
     t.index ["email"], name: "index_ysws_project_entries_on_email"
+    t.index ["github_login"], name: "index_ysws_project_entries_on_github_login"
+    t.index ["github_login"], name: "index_ysws_project_entries_on_github_login_trgm", opclass: :gin_trgm_ops, using: :gin
     t.index ["github_stars"], name: "index_ysws_project_entries_on_github_stars"
+    t.index ["program_slug"], name: "index_ysws_project_entries_on_program_slug"
     t.index ["ratings_median", "ratings_count"], name: "index_ysws_project_entries_on_ratings_median_and_ratings_count"
+    t.index ["repo_key"], name: "index_ysws_project_entries_on_repo_key", using: :hash
+    t.index ["repo_name"], name: "index_ysws_project_entries_on_repo_name_trgm", opclass: :gin_trgm_ops, using: :gin
+    t.index ["search_vector"], name: "index_ysws_project_entries_on_search_vector", using: :gin
     t.index ["ysws"], name: "index_ysws_project_entries_on_ysws"
   end
 
   add_foreign_key "active_storage_attachments", "active_storage_blobs", column: "blob_id"
   add_foreign_key "active_storage_variant_records", "active_storage_blobs", column: "blob_id"
+  add_foreign_key "api_keys", "users"
   add_foreign_key "elo_matches", "users"
   add_foreign_key "elo_matches", "ysws_project_entries", column: "loser_project_id"
   add_foreign_key "elo_matches", "ysws_project_entries", column: "winner_project_id"
   add_foreign_key "project_ratings", "users"
   add_foreign_key "project_ratings", "ysws_project_entries", column: "project_id"
+  add_foreign_key "webhook_deliveries", "webhooks", on_delete: :cascade
   add_foreign_key "webhook_subscriptions", "users"
+  add_foreign_key "webhooks", "users"
 end

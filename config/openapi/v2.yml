@@ -1,0 +1,667 @@
+openapi: 3.1.0
+info:
+  title: Ships API
+  version: 2.0.0-beta
+  description: Every project shipped to a Hack Club YSWS program.
+servers:
+  - url: https://ships.hackclub.com/api/v2
+tags:
+  - name: Ships
+  - name: Search
+  - name: Users
+  - name: Programs and stats
+  - name: Fines
+  - name: Your account
+  - name: Webhooks
+paths:
+  /ships:
+    get:
+      tags: [Ships]
+      summary: List ships, newest first
+      parameters:
+        - { $ref: "#/components/parameters/limit" }
+        - { $ref: "#/components/parameters/cursor" }
+        - { name: sort, in: query, description: What to sort by, schema: { type: string, enum: [approved_at, updated_at, hours, github_stars], default: approved_at } }
+        - { name: order, in: query, description: Sort direction. Blank values are always last, schema: { type: string, enum: [asc, desc], default: desc } }
+        - { $ref: "#/components/parameters/program" }
+        - { $ref: "#/components/parameters/country" }
+        - { $ref: "#/components/parameters/slack_id" }
+        - { $ref: "#/components/parameters/github_username" }
+        - { $ref: "#/components/parameters/code_host" }
+        - { $ref: "#/components/parameters/approved_at" }
+        - { $ref: "#/components/parameters/updated_at" }
+        - { $ref: "#/components/parameters/hours" }
+        - { $ref: "#/components/parameters/github_stars" }
+        - { $ref: "#/components/parameters/has_demo" }
+        - { $ref: "#/components/parameters/has_screenshot" }
+      responses:
+        "200": { $ref: "#/components/responses/ShipPage" }
+        "400": { $ref: "#/components/responses/Error" }
+  /ships/{id}:
+    get:
+      tags: [Ships]
+      summary: Get one ship
+      parameters:
+        - { $ref: "#/components/parameters/ship_id" }
+      responses:
+        "200":
+          description: The ship
+          content: { application/json: { schema: { type: object, required: [data], properties: { data: { $ref: "#/components/schemas/Ship" } } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /ships/lookup:
+    get:
+      tags: [Ships]
+      summary: Check whether a project was already shipped
+      description: Different spellings of the same URL match. A project that isn't in the database is a normal answer with exists set to false.
+      parameters:
+        - { name: code_url, in: query, required: true, description: The project's code URL, schema: { type: string } }
+      responses:
+        "200":
+          description: What we know about this URL
+          content: { application/json: { schema: { type: object, required: [data], properties: { data: { $ref: "#/components/schemas/Lookup" } } } } }
+        "400": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [Ships]
+      summary: Check up to 100 projects at once
+      security: [{ key: [read] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [code_urls], properties: { code_urls: { type: array, minItems: 1, maxItems: 100, items: { type: string }, description: The projects' code URLs } } }
+      responses:
+        "200":
+          description: One result for each URL, in the same order
+          content: { application/json: { schema: { type: object, required: [data], properties: { data: { type: array, items: { $ref: "#/components/schemas/Lookup" } } } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+  /ships/changes:
+    get:
+      tags: [Ships]
+      summary: Follow changes to ships
+      description: Keep next_cursor and pass it back later to get only what changed since. Changes show up after about a minute.
+      parameters:
+        - { $ref: "#/components/parameters/limit" }
+        - { $ref: "#/components/parameters/cursor" }
+      responses:
+        "200":
+          description: Changes, oldest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, pagination]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/Change" } }
+                  pagination:
+                    type: object
+                    required: [next_cursor, has_more]
+                    properties:
+                      next_cursor: { type: string, description: Always set, even when there is nothing more yet }
+                      has_more: { type: boolean }
+        "400": { $ref: "#/components/responses/Error" }
+  /ships/{id}/screenshots/{index}:
+    get:
+      tags: [Ships]
+      summary: Redirect to a screenshot
+      parameters:
+        - { $ref: "#/components/parameters/ship_id" }
+        - { name: index, in: path, required: true, description: Which screenshot, starting at 0, schema: { type: integer } }
+        - { name: size, in: query, description: A smaller version, schema: { type: string, enum: [small, large, full] } }
+      responses:
+        "302": { description: A temporary Airtable URL }
+        "404": { $ref: "#/components/responses/Error" }
+  /ships/{id}/mentions:
+    get:
+      tags: [Ships]
+      summary: List where one of your ships was mentioned online
+      security: [{ key: [read] }]
+      parameters:
+        - { $ref: "#/components/parameters/ship_id" }
+      responses:
+        "200":
+          description: The mentions
+          content: { application/json: { schema: { type: object, required: [data], properties: { data: { type: array, items: { $ref: "#/components/schemas/Mention" } } } } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /exports/ships.ndjson.gz:
+    get:
+      tags: [Ships]
+      summary: Download every ship
+      description: Gzipped JSON lines, one ship on each. Continue from the cursor in the X-Changes-Cursor header with /ships/changes.
+      responses:
+        "200":
+          description: The export
+          headers: { X-Changes-Cursor: { description: Where to continue in /ships/changes, schema: { type: string } } }
+          content: { application/gzip: { schema: { type: string, format: binary } } }
+        "503": { $ref: "#/components/responses/Error" }
+  /search:
+    get:
+      tags: [Search]
+      summary: Search ships
+      description: Searches names, descriptions, programs and authors, and forgives typos. Put user:name or slack:id in q to narrow it down. Takes the same filters as /ships.
+      parameters:
+        - { name: q, in: query, required: true, description: What to search for, schema: { type: string, maxLength: 200 } }
+        - { name: page, in: query, description: The page, schema: { type: integer, minimum: 1, maximum: 100, default: 1 } }
+        - { name: per_page, in: query, description: Ships on each page, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { $ref: "#/components/parameters/program" }
+        - { $ref: "#/components/parameters/country" }
+        - { $ref: "#/components/parameters/slack_id" }
+        - { $ref: "#/components/parameters/github_username" }
+        - { $ref: "#/components/parameters/code_host" }
+        - { $ref: "#/components/parameters/approved_at" }
+        - { $ref: "#/components/parameters/updated_at" }
+        - { $ref: "#/components/parameters/hours" }
+        - { $ref: "#/components/parameters/github_stars" }
+        - { $ref: "#/components/parameters/has_demo" }
+        - { $ref: "#/components/parameters/has_screenshot" }
+      responses:
+        "200":
+          description: Ships, best match first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, pagination]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/SearchResult" } }
+                  pagination:
+                    type: object
+                    required: [page, per_page, total]
+                    properties: { page: { type: integer }, per_page: { type: integer }, total: { type: integer } }
+        "400": { $ref: "#/components/responses/Error" }
+  /autocomplete:
+    get:
+      tags: [Search]
+      summary: Suggest users, programs or projects
+      parameters:
+        - { name: q, in: query, required: true, description: What was typed so far, schema: { type: string, maxLength: 64 } }
+        - { name: type, in: query, required: true, description: What to suggest, schema: { type: string, enum: [user, program, project] } }
+        - { name: limit, in: query, description: How many, schema: { type: integer, minimum: 1, maximum: 25, default: 10 } }
+      responses:
+        "200":
+          description: Suggestions, best first
+          content: { application/json: { schema: { type: object, required: [data], properties: { data: { type: array, items: { $ref: "#/components/schemas/Suggestion" } } } } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /users/{slack_id}:
+    get:
+      tags: [Users]
+      summary: Get what someone shipped, by Slack ID
+      description: Only finds people who have signed in to Ships.
+      parameters:
+        - { $ref: "#/components/parameters/user_slack_id" }
+      responses:
+        "200": { $ref: "#/components/responses/User" }
+        "404": { $ref: "#/components/responses/Error" }
+  /users/lookup:
+    get:
+      tags: [Users]
+      summary: Get what someone shipped, by GitHub username
+      parameters:
+        - { name: github_username, in: query, required: true, description: The GitHub username, schema: { type: string } }
+      responses:
+        "200": { $ref: "#/components/responses/User" }
+        "404": { $ref: "#/components/responses/Error" }
+  /users/{slack_id}/ships:
+    get:
+      tags: [Users]
+      summary: List someone's ships
+      parameters:
+        - { $ref: "#/components/parameters/user_slack_id" }
+        - { $ref: "#/components/parameters/limit" }
+        - { $ref: "#/components/parameters/cursor" }
+      responses:
+        "200": { $ref: "#/components/responses/ShipPage" }
+  /programs:
+    get:
+      tags: [Programs and stats]
+      summary: List programs, biggest first
+      responses:
+        "200":
+          description: Every program
+          content: { application/json: { schema: { type: object, required: [data], properties: { data: { type: array, items: { $ref: "#/components/schemas/ProgramStats" } } } } } }
+  /programs/{id}:
+    get:
+      tags: [Programs and stats]
+      summary: Get one program and where its ships come from
+      parameters:
+        - { name: id, in: path, required: true, description: The program's ID, like high-seas, schema: { type: string } }
+      responses:
+        "200":
+          description: The program
+          content: { application/json: { schema: { type: object, required: [data], properties: { data: { $ref: "#/components/schemas/ProgramDetails" } } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /stats:
+    get:
+      tags: [Programs and stats]
+      summary: Get totals, by program and by country
+      responses:
+        "200":
+          description: The stats, up to 15 minutes old
+          content: { application/json: { schema: { type: object, required: [data], properties: { data: { $ref: "#/components/schemas/Stats" } } } } }
+  /stats/timeseries:
+    get:
+      tags: [Programs and stats]
+      summary: Get ships over time
+      parameters:
+        - { name: interval, in: query, description: How long each period is, schema: { type: string, enum: [day, week, month], default: month } }
+        - { name: program, in: query, description: Only this program, by name or ID, schema: { type: string } }
+      responses:
+        "200":
+          description: Periods with at least one ship, oldest first
+          content: { application/json: { schema: { type: object, required: [data], properties: { data: { type: array, items: { $ref: "#/components/schemas/Period" } } } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /status:
+    get:
+      tags: [Programs and stats]
+      summary: See how fresh the data is
+      responses:
+        "200":
+          description: The status
+          content: { application/json: { schema: { type: object, required: [data], properties: { data: { $ref: "#/components/schemas/Status" } } } } }
+  /fines:
+    get:
+      tags: [Fines]
+      summary: List fines, newest first
+      description: Fines charged to programs, from the public HCB ledger. The program is worked out from the memo, and possible_ships is a guess based on what was removed around that day.
+      parameters:
+        - { $ref: "#/components/parameters/limit" }
+        - { $ref: "#/components/parameters/cursor" }
+        - { name: program, in: query, description: Only this program, by name or ID, schema: { type: string } }
+        - { name: date, in: query, style: deepObject, description: "Exact, or a range like date[gte]=2026-12-01", schema: { type: [string, object] } }
+      responses:
+        "200":
+          description: A page of fines
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, pagination]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/Fine" } }
+                  pagination: { $ref: "#/components/schemas/Pagination" }
+        "400": { $ref: "#/components/responses/Error" }
+  /me:
+    get:
+      tags: [Your account]
+      summary: See who your API key belongs to
+      security: [{ key: [read] }]
+      responses:
+        "200":
+          description: You
+          content: { application/json: { schema: { type: object, required: [data], properties: { data: { $ref: "#/components/schemas/Me" } } } } }
+        "401": { $ref: "#/components/responses/Error" }
+  /me/ships:
+    get:
+      tags: [Your account]
+      summary: List your own ships
+      security: [{ key: [read] }]
+      parameters:
+        - { $ref: "#/components/parameters/limit" }
+        - { $ref: "#/components/parameters/cursor" }
+      responses:
+        "200": { $ref: "#/components/responses/ShipPage" }
+        "401": { $ref: "#/components/responses/Error" }
+  /webhooks:
+    get:
+      tags: [Webhooks]
+      summary: List your webhooks
+      security: [{ key: [webhooks] }]
+      responses:
+        "200":
+          description: Your webhooks
+          content: { application/json: { schema: { type: object, required: [data], properties: { data: { type: array, items: { $ref: "#/components/schemas/Webhook" } } } } } }
+        "401": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [Webhooks]
+      summary: Create a webhook
+      description: The secret is only in this response. Set either url or slack_dm.
+      security: [{ key: [webhooks] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebhookInput" } } } }
+      responses:
+        "201":
+          description: The new webhook, with its secret
+          content: { application/json: { schema: { type: object, required: [data], properties: { data: { $ref: "#/components/schemas/WebhookWithSecret" } } } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /webhooks/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/webhook_id" }
+    get:
+      tags: [Webhooks]
+      summary: Get one webhook
+      security: [{ key: [webhooks] }]
+      responses:
+        "200": { $ref: "#/components/responses/Webhook" }
+        "404": { $ref: "#/components/responses/Error" }
+    patch:
+      tags: [Webhooks]
+      summary: Change a webhook
+      security: [{ key: [webhooks] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebhookInput" } } } }
+      responses:
+        "200": { $ref: "#/components/responses/Webhook" }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [Webhooks]
+      summary: Delete a webhook
+      security: [{ key: [webhooks] }]
+      responses:
+        "204": { description: It's gone }
+        "404": { $ref: "#/components/responses/Error" }
+  /webhooks/{id}/deliveries:
+    get:
+      tags: [Webhooks]
+      summary: List deliveries from the last 7 days
+      security: [{ key: [webhooks] }]
+      parameters:
+        - { $ref: "#/components/parameters/webhook_id" }
+        - { $ref: "#/components/parameters/limit" }
+        - { $ref: "#/components/parameters/cursor" }
+      responses:
+        "200":
+          description: A page of deliveries, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, pagination]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/Delivery" } }
+                  pagination: { $ref: "#/components/schemas/Pagination" }
+        "404": { $ref: "#/components/responses/Error" }
+  /webhooks/{id}/test:
+    post:
+      tags: [Webhooks]
+      summary: Send a ping event
+      security: [{ key: [webhooks] }]
+      parameters:
+        - { $ref: "#/components/parameters/webhook_id" }
+      responses:
+        "202":
+          description: The queued delivery
+          content: { application/json: { schema: { type: object, required: [data], properties: { data: { $ref: "#/components/schemas/Delivery" } } } } }
+        "404": { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    key: { type: http, scheme: bearer, description: An API key from the docs page }
+  parameters:
+    limit: { name: limit, in: query, description: Items on each page, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+    cursor: { name: cursor, in: query, description: The next_cursor of the previous page, schema: { type: string } }
+    ship_id: { name: id, in: path, required: true, description: The ship's ID, schema: { type: string } }
+    webhook_id: { name: id, in: path, required: true, description: The webhook's ID, schema: { type: integer } }
+    user_slack_id: { name: slack_id, in: path, required: true, description: Their Slack ID, schema: { type: string } }
+    program: { name: program, in: query, description: "Program names or IDs, separated by commas. Put - in front to leave one out", schema: { type: string } }
+    country: { name: country, in: query, description: "Two-letter country codes, separated by commas", schema: { type: string } }
+    slack_id: { name: slack_id, in: query, description: "Slack IDs, separated by commas", schema: { type: string } }
+    github_username: { name: github_username, in: query, description: "GitHub usernames, separated by commas", schema: { type: string } }
+    code_host: { name: code_host, in: query, description: "Code hosts like github.com, separated by commas", schema: { type: string } }
+    approved_at: { name: approved_at, in: query, style: deepObject, description: "A range like approved_at[gte]=2026-12-01, with gte, gt, lte or lt", schema: { type: [string, object] } }
+    updated_at: { name: updated_at, in: query, style: deepObject, description: "A range like updated_at[gte]=2026-12-01", schema: { type: [string, object] } }
+    hours: { name: hours, in: query, style: deepObject, description: "Exact, or a range like hours[gte]=10", schema: { type: [string, object] } }
+    github_stars: { name: github_stars, in: query, style: deepObject, description: "Exact, or a range like github_stars[gt]=5", schema: { type: [string, object] } }
+    has_demo: { name: has_demo, in: query, description: Whether there is a demo URL, schema: { type: boolean } }
+    has_screenshot: { name: has_screenshot, in: query, description: Whether there is a screenshot, schema: { type: boolean } }
+  responses:
+    Error:
+      description: What went wrong
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    ShipPage:
+      description: A page of ships
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, pagination]
+            properties:
+              data: { type: array, items: { $ref: "#/components/schemas/Ship" } }
+              pagination: { $ref: "#/components/schemas/Pagination" }
+    User:
+      description: The person
+      content: { application/json: { schema: { type: object, required: [data], properties: { data: { $ref: "#/components/schemas/User" } } } } }
+    Webhook:
+      description: The webhook
+      content: { application/json: { schema: { type: object, required: [data], properties: { data: { $ref: "#/components/schemas/Webhook" } } } } }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, param, request_id]
+          properties:
+            code: { type: string, enum: [invalid_parameter, unauthenticated, forbidden, not_found, validation_failed, rate_limited, internal, unavailable], description: Safe to match on }
+            message: { type: string, description: For people. It can change }
+            param: { type: [string, "null"], description: The parameter that caused it }
+            request_id: { type: [string, "null"] }
+    Pagination:
+      type: object
+      required: [next_cursor, has_more]
+      properties:
+        next_cursor: { type: [string, "null"], description: Pass this as cursor to get the next page }
+        has_more: { type: boolean }
+    Program:
+      type: [object, "null"]
+      required: [id, name]
+      properties: { id: { type: string }, name: { type: string } }
+    Ship:
+      type: object
+      required: [id, name, description, program, code_url, canonical_code_url, demo_url, archive, screenshots, author, country, hours, github_stars, approved_at, created_at, updated_at]
+      properties: &ship
+        id: { type: string, description: Airtable record ID }
+        name: { type: [string, "null"], description: The repository's name }
+        description: { type: [string, "null"] }
+        program: { $ref: "#/components/schemas/Program" }
+        code_url: { type: [string, "null"], description: As it was submitted }
+        canonical_code_url: { type: [string, "null"], description: The same for every spelling of one URL }
+        demo_url: { type: [string, "null"] }
+        archive:
+          type: object
+          description: Archived copies
+          required: [code_url, demo_url]
+          properties: { code_url: { type: [string, "null"] }, demo_url: { type: [string, "null"] } }
+        screenshots:
+          type: array
+          description: Permanent links that redirect to the image
+          items:
+            type: object
+            required: [url, width, height]
+            properties: { url: { type: string }, width: { type: [integer, "null"] }, height: { type: [integer, "null"] } }
+        author:
+          type: object
+          required: [display_name, slack_id, github_username, github_username_source]
+          properties:
+            display_name: { type: [string, "null"], description: Slack name. Only known for people who signed in to Ships }
+            slack_id: { type: [string, "null"], description: Only known for people who signed in to Ships }
+            github_username: { type: [string, "null"] }
+            github_username_source: { type: [string, "null"], enum: [airtable, code_url, null], description: "code_url means it is the repository's owner, who isn't always the author" }
+        country:
+          type: [object, "null"]
+          required: [code, name]
+          properties: { code: { type: [string, "null"], description: ISO 3166 code. Null if we don't recognize the name }, name: { type: string } }
+        hours: { type: [number, "null"], description: Approved hours }
+        github_stars: { type: integer }
+        approved_at: { type: [string, "null"], format: date-time }
+        created_at: { type: string, format: date-time, description: When Ships first saw it }
+        updated_at: { type: string, format: date-time, description: When anything here last changed }
+    SearchResult:
+      type: object
+      required: [id, name, description, program, code_url, canonical_code_url, demo_url, archive, screenshots, author, country, hours, github_stars, approved_at, created_at, updated_at, score]
+      properties:
+        <<: *ship
+        score: { type: number, description: Higher is a better match. Only comparable within one search }
+    Lookup:
+      type: object
+      required: [code_url, canonical_code_url, exists, ships, related, synced_at]
+      properties:
+        code_url: { type: string, description: What you asked for }
+        canonical_code_url: { type: string, description: What we compared }
+        exists: { type: boolean, description: Whether this project was already shipped }
+        ships: { type: array, items: { $ref: "#/components/schemas/Ship" }, description: "Every time it was shipped, to any program" }
+        related: { type: array, items: { $ref: "#/components/schemas/Ship" }, description: Up to 20 ships from elsewhere in the same repository }
+        synced_at: { type: string, format: date-time, description: How fresh this answer is }
+    Change:
+      type: object
+      required: [type, id]
+      properties:
+        type: { type: string, enum: [upsert, remove] }
+        id: { type: string }
+        ship: { $ref: "#/components/schemas/Ship" }
+    Mention:
+      type: object
+      required: [source, date, headline, url, engagement_count, engagement_type]
+      properties:
+        source: { type: [string, "null"] }
+        date: { type: [string, "null"] }
+        headline: { type: [string, "null"] }
+        url: { type: [string, "null"] }
+        engagement_count: { type: [number, "null"] }
+        engagement_type: { type: [string, "null"] }
+    Suggestion:
+      type: object
+      required: [type, value, label, ships]
+      properties:
+        type: { type: string, enum: [github_username, slack_id, program, canonical_code_url], description: What value is }
+        value: { type: string }
+        label: { type: string, description: What to show }
+        ships: { type: integer }
+    User:
+      type: object
+      required: [slack_id, display_name, ambiguous, slack_accounts, github_usernames, programs, totals, first_approved_at, last_approved_at]
+      properties:
+        slack_id: { type: [string, "null"] }
+        display_name: { type: [string, "null"] }
+        ambiguous: { type: boolean, description: Whether several Slack accounts match }
+        slack_accounts:
+          type: array
+          items:
+            type: object
+            required: [slack_id, display_name, ships]
+            properties: { slack_id: { type: string }, display_name: { type: [string, "null"] }, ships: { type: integer } }
+        github_usernames: { type: array, items: { type: string } }
+        programs:
+          type: array
+          items:
+            type: object
+            required: [id, name, ships, hours]
+            properties: { id: { type: string }, name: { type: string }, ships: { type: integer }, hours: { type: number } }
+        totals:
+          type: object
+          required: [ships, hours, github_stars]
+          properties: { ships: { type: integer }, hours: { type: number }, github_stars: { type: integer } }
+        first_approved_at: { type: [string, "null"], format: date-time }
+        last_approved_at: { type: [string, "null"], format: date-time }
+    ProgramStats:
+      type: object
+      required: [id, name, ships, hours, shippers, first_approved_at, last_approved_at]
+      properties: &program
+        id: { type: string }
+        name: { type: string }
+        ships: { type: integer }
+        hours: { type: number }
+        shippers: { type: integer, description: Different people }
+        first_approved_at: { type: [string, "null"], format: date-time }
+        last_approved_at: { type: [string, "null"], format: date-time }
+    ProgramDetails:
+      type: object
+      required: [id, name, ships, hours, shippers, first_approved_at, last_approved_at, countries]
+      properties:
+        <<: *program
+        countries: { type: array, items: { $ref: "#/components/schemas/CountryStats" } }
+    CountryStats:
+      type: object
+      required: [code, name, ships, hours, shippers]
+      properties: { code: { type: string }, name: { type: string }, ships: { type: integer }, hours: { type: number }, shippers: { type: integer } }
+    Stats:
+      type: object
+      required: [totals, programs, countries]
+      properties:
+        totals:
+          type: object
+          required: [ships, hours, github_stars, shippers, programs, countries]
+          properties: { ships: { type: integer }, hours: { type: number }, github_stars: { type: integer }, shippers: { type: integer }, programs: { type: integer }, countries: { type: integer } }
+        programs: { type: array, items: { $ref: "#/components/schemas/ProgramStats" } }
+        countries: { type: array, items: { $ref: "#/components/schemas/CountryStats" } }
+    Period:
+      type: object
+      required: [period, ships, hours, shippers]
+      properties: { period: { type: string, format: date, description: The first day }, ships: { type: integer }, hours: { type: number }, shippers: { type: integer } }
+    Status:
+      type: object
+      required: [ready, last_synced_at, last_full_sync_at, ships]
+      properties:
+        ready: { type: boolean, description: Whether the first sync has finished }
+        last_synced_at: { type: [string, "null"], format: date-time }
+        last_full_sync_at: { type: [string, "null"], format: date-time }
+        ships: { type: integer }
+    Fine:
+      type: object
+      required: [id, amount_cents, memo, date, program, possible_ships]
+      properties:
+        id: { type: string, description: HCB transaction ID }
+        amount_cents: { type: integer, description: Negative when money went back to a program }
+        memo: { type: string }
+        date: { type: string, format: date }
+        program: { $ref: "#/components/schemas/Program" }
+        possible_ships:
+          type: array
+          description: Ships of this program removed within a day of the fine. A guess
+          items:
+            type: object
+            required: [id, code_url, removed_at]
+            properties: { id: { type: string }, code_url: { type: [string, "null"] }, removed_at: { type: string, format: date-time } }
+    Me:
+      type: object
+      required: [email, slack_id, display_name, key]
+      properties:
+        email: { type: [string, "null"] }
+        slack_id: { type: [string, "null"] }
+        display_name: { type: [string, "null"] }
+        key:
+          type: object
+          required: [name, scopes, expires_at]
+          properties: { name: { type: string }, scopes: { type: array, items: { type: string } }, expires_at: { type: [string, "null"], format: date-time } }
+    WebhookInput:
+      type: object
+      properties:
+        url: { type: [string, "null"], description: An https URL on a public address }
+        slack_dm: { type: boolean, description: "Send you a Slack DM instead. Only with the scope mine" }
+        events: { type: array, items: { type: string, enum: [ship.approved, ship.updated, ship.removed] }, description: What to send }
+        scope: { type: string, enum: [mine, all], default: mine, description: "Your own ships, or everyone's" }
+        program: { type: [string, "null"], description: "Only this program, by name or ID" }
+        active: { type: boolean, default: true }
+    Webhook:
+      type: object
+      required: [id, url, slack_dm, events, scope, program, active, created_at, updated_at]
+      properties: &webhook
+        id: { type: integer }
+        url: { type: [string, "null"] }
+        slack_dm: { type: boolean }
+        events: { type: array, items: { type: string } }
+        scope: { type: string, enum: [mine, all] }
+        program: { type: [string, "null"], description: The program's ID }
+        active: { type: boolean }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    WebhookWithSecret:
+      type: object
+      required: [id, url, slack_dm, events, scope, program, active, created_at, updated_at, secret]
+      properties:
+        <<: *webhook
+        secret: { type: string, description: For checking the Ships-Signature header }
+    Delivery:
+      type: object
+      required: [id, event, status, attempts, response_code, error, payload, last_attempt_at, created_at]
+      properties:
+        id: { type: string, description: Also in the Ships-Delivery header }
+        event: { type: string }
+        status: { type: string, enum: [pending, succeeded, failed] }
+        attempts: { type: integer }
+        response_code: { type: [integer, "null"] }
+        error: { type: [string, "null"] }
+        payload: { type: object, description: What we sent }
+        last_attempt_at: { type: [string, "null"], format: date-time }
+        created_at: { type: string, format: date-time }

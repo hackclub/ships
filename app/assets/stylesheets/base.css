@@ -260,7 +260,8 @@ th {
   white-space: nowrap;
 }
 
-input[type="email"] {
+input[type="email"],
+input[type="text"] {
   flex: 1 1 16rem;
   min-width: 0;
   padding: 0.5rem 0.75rem;

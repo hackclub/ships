@@ -9,7 +9,7 @@
 - **DB**: `bin/rails db:migrate`, `bin/rails db:seed`
 
 ## Architecture
-Rails 8.0 app using SQLite, Hotwire (Turbo + Stimulus), Propshaft assets, and importmap. Auth via OmniAuth (OpenID Connect + OAuth2). Uses Solid Queue/Cache/Cable for background jobs, caching, and websockets. Flipper for feature flags. Lockbox for encryption. Blazer for analytics. console1984/audits1984 for audit logging. Norairrecord for Airtable integration.
+Rails 8.1 app using Postgres (tests need it running locally too), Hotwire (Turbo + Stimulus), Propshaft assets, and importmap. Auth via OmniAuth (OpenID Connect + OAuth2). Uses Solid Queue/Cache/Cable for background jobs, caching, and websockets. Flipper for feature flags. Lockbox for encryption. Blazer for analytics. console1984/audits1984 for audit logging. Norairrecord for Airtable integration.
 
 ## Code Style
 - Follow [rubocop-rails-omakase](https://github.com/rails/rubocop-rails-omakase) conventions

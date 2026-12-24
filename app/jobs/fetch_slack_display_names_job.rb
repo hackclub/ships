@@ -25,7 +25,7 @@ class FetchSlackDisplayNamesJob < ApplicationJob
       display_name = fetch_display_name(user.slack_id, slack_token)
 
       if display_name.present?
-        user.update_column(:display_name_from_slack, display_name)
+        user.update!(display_name_from_slack: display_name)
         updated += 1
         Rails.logger.info "[FetchSlackDisplayNamesJob] Updated #{user.email} -> #{display_name}"
       else

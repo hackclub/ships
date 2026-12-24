@@ -4,6 +4,9 @@ require "net/http"
 class WebhookUrl
   class Unsafe < StandardError; end
 
+  CONNECTION_ERRORS = [
+    SystemCallError, SocketError, IOError, Timeout::Error, OpenSSL::SSL::SSLError, Net::ProtocolError, Net::HTTPBadResponse
+  ].freeze
   OPEN_TIMEOUT = 5
   TIMEOUT = 10
   BLOCKED = %w[

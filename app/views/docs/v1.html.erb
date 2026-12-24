@@ -1,0 +1,48 @@
+<% content_for :title, "API v1" %>
+
+<main class="page">
+  <div class="page-head">
+    <div>
+      <h1>Ships API v1</h1>
+      <p class="lede">Every endpoint returns JSON. Paths start from <code><%= request.base_url %></code>. Building something new? Use <%= link_to "v2", docs_path %>.</p>
+    </div>
+  </div>
+
+  <% if logged_in? %>
+    <section class="access">
+      <h2>Your API key</h2>
+      <p>Send it in a header with each request: <code>Authorization: Bearer YOUR_API_KEY</code></p>
+      <div class="actions">
+        <%= copy_button "Copy API key", current_user.api_key, class: "button-primary" %>
+        <%= button_to "Replace API key", regenerate_api_key_path, class: "button", form: { data: { turbo_confirm: "Your current key will stop working right away. Replace it?" } } %>
+        <%= copy_button "Copy cookie header", "Cookie: #{request.headers["Cookie"]}" %>
+      </div>
+      <p class="muted">The cookie header works too, but it signs in as you. Don't share it.</p>
+    </section>
+  <% end %>
+
+  <% @endpoints.each do |endpoint| %>
+    <section class="endpoint">
+      <h2><code><%= endpoint[:method] %> <%= endpoint[:path] %></code></h2>
+      <p><%= endpoint[:description] %> <span class="muted"><%= endpoint_access(endpoint) %>.</span></p>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>Field</th><th>Type</th><th>What it is</th></tr></thead>
+          <tbody>
+            <% endpoint[:response].each do |field| %>
+              <tr>
+                <td><code><%= field[:field] %></code></td>
+                <td class="muted"><code><%= field[:type] %></code></td>
+                <td><%= field[:description] %></td>
+              </tr>
+            <% end %>
+          </tbody>
+        </table>
+      </div>
+      <div class="actions">
+        <%= copy_button "Copy as cURL", curl_command(endpoint) %>
+        <%= link_to "Open in browser", endpoint[:path], target: "_blank", rel: "noopener" %>
+      </div>
+    </section>
+  <% end %>
+</main>
