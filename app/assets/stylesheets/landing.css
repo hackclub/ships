@@ -105,13 +105,17 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 3rem;
+  gap: 1.5rem;
   background: var(--night);
   touch-action: none;
   user-select: none;
 }
 
-#cover svg {
-  width: 20rem;
-  height: fit-content;
+#cover img {
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+
+#loading-progress {
+  font-variant-numeric: tabular-nums;
 }

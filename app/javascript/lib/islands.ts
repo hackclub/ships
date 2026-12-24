@@ -19,7 +19,7 @@ const islands = [
     at(0.3, 5.1, 0.3),
 ];
 
-export const volcanoes = [at(-0.05, 1.5, 0.27), at(0.1, 4.3, 0.33), at(-0.1, 2.3, 0.22), at(-0.62, 3.4, 0.28)];
+export const volcano = at(0.1, 4.3, 0.33);
 
 const atolls = [
     at(0.02, 2.05, 0.06),
@@ -51,12 +51,9 @@ export const islandShape = `
     return (noise(p * 5.0 + 4.0) - 0.5) * 1.1 + (noise(p * 12.0) - 0.5) * 0.45 + (noise(p * 27.0) - 0.5) * 0.3;
   }
 
-  // distance from the nearest volcano, where 1 is its foot
+  // distance from the volcano, where 1 is its foot
   float volcanoAt(vec3 p) {
-    float nearest = 9.0;
-    float away;
-    ${each(volcanoes, "nearest = min(nearest, away);")}
-    return nearest;
+    return distance(p, ${vec3(volcano)}) / ${glsl(volcano.radius)};
   }
 
   // 0 in the middle of a river, which only exists on land
@@ -65,13 +62,20 @@ export const islandShape = `
     return abs(noise(bend * 5.2 + 8.0) - 0.5);
   }
 
+  // distance from the nearest atoll, where 1 is the outside of its reef
+  float atollAt(vec3 p) {
+    float ring = 9.0;
+    float away;
+    ${each(atolls, "ring = min(ring, away);")}
+    return ring;
+  }
+
   float shape(vec3 p) {
     float height = fbm(p);
     float away;
     float land = 9.0;
-    float ring = 9.0;
+    float ring = atollAt(p);
     ${each(islands, "land = min(land, away);")}
-    ${each(atolls, "ring = min(ring, away);")}
     float cone = volcanoAt(p);
     float ice = (1.0 - abs(p.y)) / 0.075;
 
@@ -91,9 +95,11 @@ export const islandShape = `
 
     if (ring < 1.4) {
       float wobble = ring + (noise(p * 40.0) - 0.5) * 0.35;
-      float reef = exp(-pow((wobble - 0.72) / 0.13, 2.0)) * (0.7 + 0.5 * noise(p * 55.0 + 9.0));
+      float reef = exp(-pow((wobble - 0.72) / 0.16, 2.0)) * (0.87 + 0.17 * noise(p * 55.0 + 9.0));
       float lagoon = 1.0 - smoothstep(0.7, 1.2, wobble);
-      height = max(height, mix(height, 0.628 + reef * 0.034, max(lagoon, reef) * (1.0 - smoothstep(0.56, 0.62, height))));
+      float sand = 0.628 + reef * 0.028;
+      sand = min(sand, 0.65 + (sand - 0.65) * 0.45);
+      height = max(height, mix(height, sand, max(lagoon, reef) * (1.0 - smoothstep(0.56, 0.62, height))));
     }
 
     float inland = smoothstep(0.658, 0.70, height);

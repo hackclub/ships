@@ -29,10 +29,6 @@ const loadingProgressDisplay = document.querySelector(
     "#app > #cover > #loading-progress",
 ) as HTMLParagraphElement;
 
-const loadingLine = document.getElementById("line")!;
-loadingLine.setAttribute("stroke-dasharray", "1800");
-loadingLine.style.strokeDashoffset = "1800px";
-
 let initialised = false;
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -107,20 +103,43 @@ ${ship.screenshot ? `<img src="/api/v1/screenshots/${encodeURIComponent(ship.id)
 const CACHE_KEY = "globe";
 const CACHE_EXPIRY_MS = 60 * 60 * 1000;
 
-async function loadShips() {
-    loadingProgressDisplay.textContent = "Loading ships";
+function showProgress(stage: string, share: number) {
+    loadingProgressDisplay.textContent = `${stage} ${Math.floor(Math.min(share, 1) * 100)}%`;
+}
 
+function countBytes(response: Response): Response {
+    // content-length is the compressed size, the stream is not
+    const total = Number(response.headers.get("X-Full-Length"));
+    if (!total || !response.body) return response;
+
+    let loaded = 0;
+    const counter = new TransformStream<Uint8Array, Uint8Array>({
+        transform(chunk, controller) {
+            loaded += chunk.length;
+            showProgress("Loading", loaded / total);
+            controller.enqueue(chunk);
+        },
+    });
+    return new Response(response.body.pipeThrough(counter));
+}
+
+/** Pauses so the number is painted before the next step blocks the page. */
+function worldbuilt(share: number) {
+    showProgress("Worldbuilding", share);
+    return new Promise((resolve) => setTimeout(resolve, 20));
+}
+
+async function loadShips() {
     let cached = await localforage.getItem(CACHE_KEY) as { ships: any[]; timestamp: number } | null;
     if (!cached || Date.now() - cached.timestamp >= CACHE_EXPIRY_MS) {
         const response = await fetch("/globe.json");
         if (!response.ok) throw new Error(`Failed to load ships: ${response.status}`);
 
-        cached = { ships: await response.json(), timestamp: Date.now() };
+        cached = { ships: await countBytes(response).json(), timestamp: Date.now() };
         await localforage.setItem(CACHE_KEY, cached);
         await Promise.all(["ships", "ships_cache"].map((key) => localforage.removeItem(key)));
     }
 
-    loadingLine.style.strokeDashoffset = "0px";
     return cached.ships;
 }
 
@@ -128,7 +147,7 @@ async function buildScene() {
     const canvas = document.querySelector(canvasSelector) as HTMLCanvasElement;
 
     const shipsData = await loadShips();
-    loadingProgressDisplay.textContent = "Worldbuilding";
+    await worldbuilt(0);
 
     const planetAmplitude = () => 1.5;
     const waterLevel = () => 0.65;
@@ -152,10 +171,12 @@ async function buildScene() {
     renderer.setClearColor(0xffffff, 0);
     renderer.setSize(window.innerWidth, window.innerHeight);
 
+    await worldbuilt(0.3);
     // Lower geometry detail on mobile
     const facets = new THREE.IcosahedronGeometry(1, isMobile ? 50 : 90);
     facets.deleteAttribute("uv");
     const geometry = mergeVertices(facets);
+    await worldbuilt(0.4);
     // const material = new THREE.MeshBasicMaterial({ color:  });
     const material = new THREE.ShaderMaterial({
         // wireframe: true,
@@ -181,6 +202,7 @@ async function buildScene() {
 
     const planet = new THREE.Group();
     const nearLand = buildNearLand(material);
+    await worldbuilt(0.5);
     const flora = new Flora(renderer, material.uniforms);
     planet.add(sphere, nearLand, flora.group);
     planet.rotation.z = Utils.rad(23.5);
@@ -247,7 +269,9 @@ async function buildScene() {
         return prepareBoatGeometry((gltf.scene.children[0] as THREE.Mesh).geometry);
     };
 
+    await worldbuilt(0.7);
     const terrain = new TerrainMap(renderer, material.uniforms.landMap.value, waterLevel(), planetAmplitude());
+    await worldbuilt(0.85);
     const fleet = new Fleet(terrain.waterPoints(shipsData.length, 0.0125), shipsData.map(getShipColor), perlin);
     sea.add(fleet.group);
     let boatsOnGlobe = false;
@@ -478,7 +502,7 @@ async function buildScene() {
         material.uniforms.planetFromSea.value.setFromMatrix4(
             new THREE.Matrix4().extractRotation(seaFromPlanet.value).transpose(),
         );
-        nearLand.visible = scrollPos > 0.93;
+        nearLand.visible = scrollPos > 0.92;
         sphere.visible = !nearLand.visible;
         seaCamera.value.copy(camera.position).applyMatrix4(seaFromWorld.value);
 
@@ -566,14 +590,17 @@ async function buildScene() {
 
         if (!initialised) {
             initialised = true;
+            showProgress("Worldbuilding", 1);
             animate("#app > #cover", {
                 opacity: 0,
                 ease: "inOutSine",
                 duration: 1_000,
                 delay: 500,
+                onComplete: () => cover.replaceChildren(),
             });
         }
     }
+    await worldbuilt(0.92);
     await renderer.compileAsync(scene, camera);
     renderer.setAnimationLoop(render);
 }

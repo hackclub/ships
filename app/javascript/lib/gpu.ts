@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { isMobile } from "./device";
 import { CRATER, islandShape } from "./islands";
-import { patchHidesPlanet, polarGrid, SEA_UNIT, seaShading } from "./sea";
+import { PATCH_RADIUS, patchHidesPlanet, polarGrid, SEA_UNIT, seaShading } from "./sea";
 
 export const perlin = `
   //	<https://www.shadertoy.com/view/4dS3Wd>
@@ -91,10 +91,10 @@ const terrain = `
   ${islandShape}
   // the planet's height with finer octaves than the globe's mesh can hold
   float terrain(vec3 p) {
-      return shape(p)
-        + (noise(p * 64.0) - 0.5) * 0.0079
+      float rough = (noise(p * 64.0) - 0.5) * 0.0079
         + (noise(p * 131.0) - 0.5) * 0.0042
         + (noise(p * 270.0) - 0.5) * 0.0022;
+      return shape(p) + rough * mix(0.3, 1.0, smoothstep(1.0, 1.5, atollAt(p)));
   }
 `;
 
@@ -212,6 +212,7 @@ const nearLandVertexShader = `
   uniform float waterLevel;
   uniform mat3 planetFromSea;
   uniform mat4 seaFromPlanet;
+  uniform float closeUp;
   varying vec3 vPosition;
   varying vec3 vWorld;
   varying vec3 vSea;
@@ -221,7 +222,9 @@ const nearLandVertexShader = `
       vec2 bearing = angle > 0.0 ? position.xz / angle : vec2(0.0);
       vPosition = planetFromSea * vec3(bearing.x * sin(angle), cos(angle), bearing.y * sin(angle));
 
-      vec3 raised = vPosition * (1.0 + (max(waterLevel, 0.65 + landAt(vPosition).x) - .65) * planetAmplitude);
+      // under the sea patch the bed keeps sloping down, so the two meet in a smooth line
+      float lowest = closeUp > 0.99 && angle < ${((PATCH_RADIUS - 4) * SEA_UNIT).toFixed(5)} ? 0.0 : waterLevel;
+      vec3 raised = vPosition * (1.0 + (max(lowest, 0.65 + landAt(vPosition).x) - .65) * planetAmplitude);
       vWorld = (modelMatrix * vec4(raised, 1.0)).xyz;
       vSea = (seaFromPlanet * vec4(raised, 1.0)).xyz;
       gl_Position = projectionMatrix * modelViewMatrix * vec4(raised, 1.0);

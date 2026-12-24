@@ -13,6 +13,7 @@ class PagesTest < ActionDispatch::IntegrationTest
 
   test "globe data" do
     get "/globe.json", headers: { "Accept-Encoding" => "identity" }
+    assert_equal response.body.bytesize.to_s, response.headers["X-Full-Length"]
     ship = response.parsed_body.sole
     assert_equal [ "rec1", 3, true, 100 ], [ ship["id"], ship["hours"], ship["screenshot"], ship["description"].length ]
     assert_not ship.key?("demo_url")
