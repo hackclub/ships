@@ -28,12 +28,20 @@ class PagesTest < ActionDispatch::IntegrationTest
   end
 
   test "public pages" do
-    [ root_path, stats_path, docs_path, docs_v1_path ].each do |path|
+    [ root_path, stats_path, docs_v1_path ].each do |path|
       get path
       assert_response :success, path
       assert_select "a", "Sign in with Hack Club"
       assert_select "button", { text: "Log out", count: 0 }
     end
+  end
+
+  test "api docs" do
+    get docs_path
+    assert_response :success
+    assert_select "main#api-docs"
+    assert_select "script[src*=api_docs]"
+    assert_select "a[href=?]", api_keys_path
   end
 
   test "signed in pages" do
@@ -42,7 +50,7 @@ class PagesTest < ActionDispatch::IntegrationTest
     YswsProjectEntry.last.update!(email: user.email, demo_url: "javascript:alert(1)")
     2.times { |i| YswsProjectEntry.create!(airtable_id: "other#{i}", ysws: "Other", email: "b@example.com", playable_url: "javascript:alert(1)", elo_matches_count: 5, ratings_count: 3, ratings_median: 9) }
 
-    [ dash_path, vote_path, vote_leaderboard_path, docs_path, docs_v1_path, admin_path, admin_users_path ].each do |path|
+    [ dash_path, vote_path, vote_leaderboard_path, api_keys_path, docs_v1_path, admin_path, admin_users_path ].each do |path|
       get path
       assert_response :success, path
       assert_select "button", "Log out"

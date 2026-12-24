@@ -2,7 +2,40 @@ openapi: 3.1.0
 info:
   title: Ships API
   version: 2.0.0-beta
-  description: Every project shipped to a Hack Club YSWS program.
+  description: |
+    Every project shipped to a Hack Club YSWS program, as JSON. This version is in beta.
+
+    ## Getting started
+
+    Public data needs no key. For webhooks, batch lookups and your own data, [create an API key](/api_keys) and send it as `Authorization: Bearer YOUR_API_KEY`.
+
+    Results are in `data`, and missing values are `null`. New fields can appear at any time, so ignore the ones you don't know.
+
+    ## Pagination
+
+    Lists have a `pagination` object. Pass its `next_cursor` back as `cursor` to get the next page. Search uses `page` and `per_page` instead.
+
+    ## Rate limits
+
+    | Endpoints | Without a key | With a key |
+    | --- | --- | --- |
+    | Most | 60 a minute | 600 a minute |
+    | Search and autocomplete | 30 a minute | 120 a minute |
+    | Exports | 10 an hour | 10 an hour |
+
+    `X-RateLimit-Remaining` and `X-RateLimit-Reset` tell you where you stand. A 429 also has `Retry-After`, in seconds.
+
+    ## Errors
+
+    Every error has the same shape. Match on `code`, because `message` can change.
+
+    ```json
+    { "error": { "code": "not_found", "message": "Not found", "param": null, "request_id": "..." } }
+    ```
+
+    ## Checking webhooks
+
+    `Ships-Signature` is `t=TIME,v1=SIGNATURE`, where the signature is the hex HMAC-SHA256 of `TIME.BODY` using the webhook's secret. Check it, and ignore old times. Failed deliveries are tried again for about a day.
 servers:
   - url: https://ships.hackclub.com/api/v2
 tags:
@@ -449,6 +482,23 @@ components:
       properties: { id: { type: string }, name: { type: string } }
     Ship:
       type: object
+      examples:
+        - id: recXXXXXXXXXXXXXX
+          name: weather-station
+          description: Measures the rain on my roof
+          program: { id: stardance, name: Stardance }
+          code_url: https://github.com/octocat/weather-station
+          canonical_code_url: github.com/octocat/weather-station
+          demo_url: https://weather.example.com
+          archive: { code_url: null, demo_url: null }
+          screenshots: [{ url: https://ships.hackclub.com/api/v2/ships/recXXXXXXXXXXXXXX/screenshots/0, width: 1280, height: 720 }]
+          author: { display_name: Mona, slack_id: U012ABCDEF, github_username: octocat, github_username_source: airtable }
+          country: { code: US, name: United States }
+          hours: 12.5
+          github_stars: 3
+          approved_at: "2026-12-20T00:00:00Z"
+          created_at: "2026-12-20T03:00:00Z"
+          updated_at: "2026-12-21T03:00:00Z"
       required: [id, name, description, program, code_url, canonical_code_url, demo_url, archive, screenshots, author, country, hours, github_stars, approved_at, created_at, updated_at]
       properties: &ship
         id: { type: string, description: Airtable record ID }

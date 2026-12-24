@@ -1,0 +1,41 @@
+<% content_for :title, "API keys" %>
+
+<main class="page">
+  <div class="page-head">
+    <div>
+      <h1>API keys</h1>
+      <p class="lede">You need a key for webhooks and your own data, and it raises your rate limit. See the <%= link_to "docs", docs_path %> for how to use it.</p>
+    </div>
+  </div>
+
+  <section class="access">
+    <% if @api_key&.persisted? %>
+      <p>Copy your new key now. You won't be able to see it again.</p>
+      <p><code class="new-key"><%= @api_key.token %></code></p>
+      <div class="actions"><%= copy_button "Copy API key", @api_key.token, class: "button-primary" %></div>
+    <% end %>
+
+    <% keys = current_user.api_keys.select(&:persisted?).sort_by(&:id) %>
+    <% if keys.any? %>
+      <ul class="keys">
+        <% keys.each do |key| %>
+          <li>
+            <span>
+              <%= key.name %> <span class="muted">ends in <code><%= key.last_four %></code>, <%= key.scopes.to_sentence %>,
+              <%= key.last_used_at ? "used #{time_ago_in_words(key.last_used_at)} ago" : "never used" %></span>
+            </span>
+            <%= button_to "Delete", api_key_path(key), method: :delete, class: "button", form: { data: { turbo_confirm: "Anything using this key will stop working right away. Delete it?" } } %>
+          </li>
+        <% end %>
+      </ul>
+    <% end %>
+
+    <%= form_with scope: :api_key, url: api_keys_path, class: "actions", data: { turbo: false } do |form| %>
+      <%= form.text_field :name, value: nil, placeholder: "What is it for?", required: true, maxlength: 100, aria: { label: "Name" } %>
+      <% ApiKey::SCOPES.each do |scope| %>
+        <label><%= check_box_tag "api_key[scopes][]", scope, scope == "read", id: "scope_#{scope}" %> <%= scope %></label>
+      <% end %>
+      <%= form.submit "Create API key", class: "button button-primary" %>
+    <% end %>
+  </section>
+</main>

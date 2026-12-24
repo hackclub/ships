@@ -1,8 +1,9 @@
 class DocsController < ApplicationController
   before_action :require_login, only: [ :regenerate_api_key ]
 
-  # Displays the v2 documentation, built from config/openapi/v2.yml.
+  # Displays the v2 documentation, which Scalar builds from config/openapi/v2.yml.
   def index
+    render layout: "api_docs"
   end
 
   def v1

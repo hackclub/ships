@@ -7,7 +7,7 @@ Rails.application.routes.draw do
   get "/vote/rate", to: "voting#rate", as: :vote_rate
   get "/vote/leaderboard", to: "voting#leaderboard", as: :vote_leaderboard
   get "/docs/v1", to: "docs#v1", as: :docs_v1
-  resources :api_keys, only: [ :create, :destroy ]
+  resources :api_keys, only: [ :index, :create, :destroy ]
   post "/regenerate_api_key", to: "docs#regenerate_api_key", as: :regenerate_api_key
   get "/entries/:id/virality", to: "ysws_entries#fetch_virality", as: :fetch_virality
   # Define your application routes per the DSL in https://guides.rubyonrails.org/routing.html

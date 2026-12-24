@@ -16,7 +16,7 @@ class ApiKeysControllerTest < ActionDispatch::IntegrationTest
     assert_equal @user.api_keys.sole.token_digest, ApiKey.digest(token)
     assert_equal "no-store", response.headers["Cache-Control"]
 
-    get docs_path
+    get api_keys_path
     assert_no_match(/#{token}/, response.body)
     assert_select ".keys li", /Bot/
 
@@ -33,7 +33,7 @@ class ApiKeysControllerTest < ActionDispatch::IntegrationTest
     delete api_key_path(other)
     assert_response :not_found
     post api_keys_path, params: { api_key: { name: "Bot", scopes: %w[admin] } }
-    assert_redirected_to docs_path
+    assert_redirected_to api_keys_path
     assert_empty @user.api_keys
   end
 end

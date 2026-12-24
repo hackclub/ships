@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <title>API | Ships</title>
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="theme-color" content="#0b2142">
+    <%# scalar's styles clash with the rest of the site, so turbo has to load this page in full %>
+    <meta name="turbo-visit-control" content="reload">
+    <link rel="icon" href="/icon.png" type="image/png">
+    <link rel="icon" href="/icon.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="/icon.png">
+    <%= vite_client_tag %>
+    <%= vite_typescript_tag "api_docs" %>
+  </head>
+
+  <body>
+    <%= yield %>
+  </body>
+</html>

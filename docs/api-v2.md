@@ -273,7 +273,7 @@ Implementation, in `config/initializers/rack_attack.rb`:
 - Removing or renaming a field, changing a type, or tightening a limit on an existing parameter needs v3.
 - v1 is frozen when v2 ships. It then sends `Deprecation` and `Link: <...>; rel="successor-version"` headers, and gets a `Sunset` date at least 6 months out once known users have moved.
 - v2 is marked beta until phase 3 is done, and may break before then.
-- `config/openapi/v2.yml` is the source of truth, served at `/api/v2/openapi.json` and rendered at `/docs`. Tests validate real responses against it, which keeps the docs from drifting again.
+- `config/openapi/v2.yml` is the source of truth, served at `/api/v2/openapi.json` and rendered at `/docs` with [Scalar](https://scalar.com). API keys are managed at `/api_keys`. Tests validate real responses against it, which keeps the docs from drifting again.
 
 ## Data changes
 

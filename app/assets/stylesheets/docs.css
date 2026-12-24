@@ -56,24 +56,6 @@
   max-width: 40rem;
 }
 
-.endpoint h3 code {
-  font-size: 1.25rem;
-}
-
-.endpoint > p {
-  max-width: 56rem;
-}
-
-.endpoint summary {
-  padding: 0.5rem 0;
-  cursor: pointer;
-}
-
-.endpoint-group {
-  margin-top: 3.5rem;
-  padding-bottom: 1rem;
-}
-
 .new-key {
   overflow-wrap: anywhere;
 }
@@ -85,13 +67,4 @@
   justify-content: space-between;
   gap: 1rem;
   padding: 0.75rem 0;
-}
-
-.endpoint details table {
-  min-width: 40rem;
-}
-
-.endpoint details td:first-child code {
-  overflow-wrap: normal;
-  white-space: nowrap;
 }
