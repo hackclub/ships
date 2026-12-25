@@ -52,6 +52,7 @@ function fromApi(ship: any) {
         demo_url: ship.demo_url,
         country: ship.country?.code ?? ship.country?.name,
         description: shorten(ship.description ?? ""),
+        full_description: ship.description,
         hours: ship.hours && Math.round(ship.hours),
         screenshot: ship.screenshots.length > 0,
     };

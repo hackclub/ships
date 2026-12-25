@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
-import { loadScreenshot, showCard } from "../lib/card";
+import { preloadCaption, showCaption } from "../lib/caption";
 import { setUpSearch } from "../lib/search";
 import { rainbowByAge } from "../lib/rainbow";
 import * as Utils from "../lib/utils";
@@ -43,6 +43,7 @@ document.addEventListener("DOMContentLoaded", () => {
 const TAP_SLOP = 8;
 /** Zoomed in further than this, dragging looks around instead of moving the globe. */
 const CLOSE = 0.85;
+const CAPTION_EDGE = 500;
 const PANELS = "#details, #random-ship, .topbar, .notice";
 const onPanel = (e: Event) => (e.target as HTMLElement).closest?.(PANELS);
 
@@ -361,7 +362,7 @@ async function buildScene() {
 
     function pickNextRandom() {
         nextRandom ??= Math.floor(Math.random() * fleet.count);
-        loadScreenshot(shipsData[nextRandom]);
+        preloadCaption(shipsData[nextRandom]);
     }
 
     async function flyToRandomShip() {
@@ -373,7 +374,7 @@ async function buildScene() {
         nextRandom = null;
         flyToShip(index);
 
-        await loadScreenshot(shipsData[index])?.decode().catch(() => {});
+        await preloadCaption(shipsData[index]).image?.decode().catch(() => {});
         if (destination === index) pickNextRandom();
     }
 
@@ -476,8 +477,11 @@ async function buildScene() {
     function aimCamera() {
         const { innerWidth: width, innerHeight: height } = window;
         camera.aspect = width / height;
-        // on phones the details panel covers the lower half, so lift the boat above it
-        camera.setViewOffset(width, height, 0, width < 640 ? height * 0.2 * helm.tilt : 0, width, height);
+        // on phones the caption covers the lower half, so lift the boat above it
+        const lift = width < 640 ? height * 0.2 : 0;
+        // and on small screens the text beside the boat needs some of its room
+        const aside = width < 640 ? 0 : THREE.MathUtils.clamp(CAPTION_EDGE + height * 0.22 - width / 2, 0, width * 0.2);
+        camera.setViewOffset(width, height, -aside * helm.tilt, lift * helm.tilt, width, height);
     }
 
     const pace = new Pace(renderer);
@@ -566,11 +570,12 @@ async function buildScene() {
         moveCamera();
         camera.updateMatrixWorld();
 
-        const boat = helm.arriving ? destination : helm.zoom > CLOSE ? fleet.selected : null;
+        const beside = !helm.flying && helm.zoom > CLOSE ? fleet.selected : null;
+        const boat = helm.arriving ? destination : beside;
         const ship = olderShip ?? (boat === null ? null : shipsData[boat]);
         if (ship !== shownShip) {
             shownShip = ship;
-            showCard(ship, ship === olderShip, leaveShip);
+            showCaption(ship, ship === olderShip, leaveShip);
         }
 
         updateSea(time / 1000);
