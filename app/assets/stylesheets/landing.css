@@ -71,7 +71,7 @@
   overflow-wrap: anywhere;
 }
 
-#details img {
+#details img:not(.country-flag) {
   display: block;
   width: 100%;
   aspect-ratio: 16 / 10;
@@ -79,6 +79,38 @@
   border-radius: 4px;
   object-fit: cover;
   object-position: top;
+}
+
+#details .country-flag {
+  display: inline;
+  width: 1.15em;
+  height: 1.15em;
+  vertical-align: -0.2em;
+}
+
+#details .close {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  margin: 0 0 -2.25rem auto;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(0 0 34 / 0.75);
+  color: var(--text);
+  cursor: pointer;
+}
+
+#details .close:hover {
+  background: var(--raised);
+}
+
+#details .close + h2 {
+  padding-right: 2.75rem;
 }
 
 @media (max-width: 40rem) {
@@ -91,7 +123,7 @@
     max-height: 42dvh;
   }
 
-  #details img {
+  #details img:not(.country-flag) {
     height: 6.5rem;
     aspect-ratio: auto;
   }

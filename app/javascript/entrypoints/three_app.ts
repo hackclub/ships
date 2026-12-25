@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
+import { describeCountry } from "../lib/countries";
 import * as Utils from "../lib/utils";
 import {
     fragmentShader,
@@ -78,6 +79,12 @@ function rollDice(dice: SVGElement) {
     );
 }
 
+function countryHtml(country: string) {
+    const { name, flag } = describeCountry(country);
+    const image = flag ? `<img class="country-flag" src="${flag}" alt="" onerror="this.remove()"> ` : "";
+    return image + Utils.escapeHtml(name);
+}
+
 function showDetails(ship: any | null) {
     const details = document.getElementById("details")!;
     if (!ship) {
@@ -86,15 +93,22 @@ function showDetails(ship: any | null) {
     }
 
     const name = ship.code_url?.match(/github\.com\/[^/]+\/([^/?#]+)/)?.[1].replace(/\.git$/, "") ?? ship.ysws;
-    const facts = [name === ship.ysws ? "" : ship.ysws, ship.country, ship.hours ? `${ship.hours} ${ship.hours === 1 ? "hour" : "hours"}` : ""];
-    const links = [Utils.externalLink(ship.demo_url, "Demo"), Utils.externalLink(ship.code_url, "Code")];
+    const facts = [
+        name === ship.ysws ? "" : Utils.escapeHtml(ship.ysws),
+        ship.country ? countryHtml(ship.country) : "",
+        ship.hours ? `${ship.hours} ${ship.hours === 1 ? "hour" : "hours"}` : "",
+    ];
+    const links = [Utils.externalLink(ship.demo_url, "Demo"), Utils.externalLink(ship.code_url, "Code")].filter(Boolean);
 
     details.innerHTML = `
+<button type="button" class="close" aria-label="Back to globe" title="Back to globe">
+<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+</button>
 ${ship.screenshot ? `<img src="/api/v1/screenshots/${encodeURIComponent(ship.id)}" alt="" onerror="this.remove()">` : ""}
 <h2>${Utils.escapeHtml(name)}</h2>
-<p class="muted">${Utils.escapeHtml(facts.filter(Boolean).join(", "))}</p>
+<p class="muted">${facts.filter(Boolean).join(", ")}</p>
 <p>${Utils.escapeHtml(ship.description)}</p>
-<p class="actions">${links.filter(Boolean).join("")}<button type="button" class="button">Back to globe</button></p>
+${links.length ? `<p class="actions">${links.join("")}</p>` : ""}
 `;
     details.querySelector("button")!.addEventListener("click", () => helm.rise(performance.now()));
 }
