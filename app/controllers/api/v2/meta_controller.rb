@@ -4,6 +4,7 @@ module Api
       skip_before_action :check_key, :check_params
 
       def openapi
+        expires_in 5.minutes
         render json: ApiSpec.document
       end
 

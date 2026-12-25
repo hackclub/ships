@@ -11,6 +11,7 @@ class RecentShipsJob < ApplicationJob
     HackclubAirtable.each_page(ShipSync::TABLE, fields: ShipSync::FIELDS, params: NEWEST) { |records| ShipSync.upsert(records, at: started_at) }
     SyncState.finish("recent", started_at)
     RefreshShipStatsJob.perform_later
+    RefreshPageDataJob.perform_later
     ShipEventsJob.set(wait: ShipEventsJob::DELAY).perform_later
   end
 end

@@ -18,10 +18,10 @@ module ApplicationHelper
   # Returns the screenshot URL for an entry via the live Airtable endpoint.
   #
   # @param entry [YswsProjectEntry] The project entry.
-  # @return [String, nil] The screenshot endpoint URL.
+  # @return [String, nil] The screenshot endpoint URL, nil if there is no screenshot.
   def cached_screenshot_url(entry)
-    return nil if entry.airtable_id.blank?
+    return nil if entry.airtable_id.blank? || entry.screenshot_url.blank?
 
-    "/api/v1/screenshots/#{entry.airtable_id}"
+    "/api/v1/screenshots/#{entry.airtable_id}?size=large"
   end
 end

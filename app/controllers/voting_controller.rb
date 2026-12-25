@@ -4,7 +4,7 @@ class VotingController < ApplicationController
 
   # GET /vote - ELO voting page (compare two projects)
   def index
-    load_matchup
+    @projects = YswsProjectEntry.matchup_for(current_user)
   end
 
   # GET /vote/rate - Category rating page (rate one project at a time)
@@ -19,24 +19,14 @@ class VotingController < ApplicationController
     @min_ratings = params.fetch(:min_ratings, 3).to_i
     @limit = params.fetch(:limit, 25).to_i.clamp(1, 100)
 
-    @elo_leaders = YswsProjectEntry
+    @elo_leaders = YswsProjectEntry.active
       .where("elo_matches_count >= ?", @min_elo_matches)
       .order(elo_rating: :desc)
       .limit(@limit)
 
-    @rating_leaders = YswsProjectEntry
+    @rating_leaders = YswsProjectEntry.active
       .where("ratings_median IS NOT NULL AND ratings_count >= ?", @min_ratings)
       .order(ratings_median: :desc, ratings_count: :desc)
       .limit(@limit)
-  end
-
-  private
-
-  def load_matchup
-    @projects = YswsProjectEntry
-      .where.not(ysws: "Boba Drops")
-      .where.not(email: current_user.email)
-      .order(Arel.sql("RANDOM()"))
-      .limit(2)
   end
 end

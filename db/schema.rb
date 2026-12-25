@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_24_180000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_25_012000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -336,6 +336,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_24_180000) do
     t.index ["country"], name: "index_ysws_project_entries_on_country"
     t.index ["country_code"], name: "index_ysws_project_entries_on_country_code"
     t.index ["deleted_at"], name: "index_ysws_project_entries_on_deleted_at"
+    t.index ["elo_matches_count"], name: "index_ysws_project_entries_on_elo_matches_count", where: "(elo_matches_count > 0)"
     t.index ["elo_rating"], name: "index_ysws_project_entries_on_elo_rating"
     t.index ["email"], name: "index_ysws_project_entries_on_email"
     t.index ["github_login"], name: "index_ysws_project_entries_on_github_login"

@@ -14,6 +14,8 @@
     <%= f.submit "View as this user", class: "button button-primary" %>
   <% end %>
 
+  <%# one shared form, because 1,000 of them made the page slow %>
+  <%= form_with url: admin_users_path, id: "view-as", data: { turbo: false }, authenticity_token: form_authenticity_token do %><% end %>
   <div class="table-scroll">
     <table>
       <thead><tr><th>Name</th><th>Email</th><th>Role</th><th></th></tr></thead>
@@ -23,7 +25,7 @@
             <td><%= user.display_name %></td>
             <td><%= user.email %></td>
             <td><%= "Admin" if user.admin? %></td>
-            <td class="number"><%= button_to "View as", admin_impersonate_path(user), class: "button", "aria-label": "View as #{user.display_name}", data: { turbo: false } %></td>
+            <td class="number"><button form="view-as" formaction="<%= admin_impersonate_path(user) %>" class="button" aria-label="View as <%= user.display_name %>">View as</button></td>
           </tr>
         <% end %>
       </tbody>

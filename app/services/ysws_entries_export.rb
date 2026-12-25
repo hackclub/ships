@@ -18,7 +18,7 @@ class YswsEntriesExport
   end
 
   def refresh
-    build.tap { |gzip| Rails.cache.write(cache_key, gzip, expires_in: (10.minutes unless @all), compress: false) }
+    build.tap { |gzip| Rails.cache.write(cache_key, gzip, expires_in: (1.hour unless @all), compress: false) }
   end
 
   private

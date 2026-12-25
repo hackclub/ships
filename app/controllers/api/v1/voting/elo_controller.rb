@@ -8,12 +8,7 @@ module Api
         # GET /api/v1/voting/elo/matchup
         # Returns two random projects for the user to compare.
         def matchup
-          projects = YswsProjectEntry.active
-            .where.not(ysws: "Boba Drops")
-            .where.not(email: current_user.email)
-            .where("elo_matches_count < ?", 100)
-            .order(Arel.sql("RANDOM()"))
-            .limit(2)
+          projects = YswsProjectEntry.matchup_for(current_user)
 
           if projects.size < 2
             return render json: { error: "Not enough projects available" }, status: :unprocessable_entity

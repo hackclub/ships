@@ -3,8 +3,6 @@
 class ProjectMentions
   FIELDS = [ "Source", "Date", "Headline", "URL", "Engagement Count", "Engagement Type" ].freeze
   LINKS = "Project Mentions - Links"
-  # keeps the formula under airtable's 16,000 character url limit
-  BATCH = 100
   KEPT_FOR = 6.hours
   FAILURE_KEPT_FOR = 1.minute
 
@@ -36,7 +34,7 @@ class ProjectMentions
     def for(entry)
       mentions = fetch(ShipSync::TABLE, [ entry.airtable_id ], [ LINKS ])
         .flat_map { |project| Array(project[LINKS]) }
-        .each_slice(BATCH).flat_map { |ids| fetch("YSWS Project Mentions", ids, FIELDS) }
+        .each_slice(HackclubAirtable::PAGE_SIZE).flat_map { |ids| fetch("YSWS Project Mentions", ids, FIELDS) }
         .sort_by { |mention| -mention["Engagement Count"].to_i }
       { mentions: mentions, total_engagement: mentions.sum { |mention| mention["Engagement Count"].to_i } }
     end
@@ -48,7 +46,7 @@ class ProjectMentions
     end
 
     def fetch(table, ids, fields)
-      formula = "OR(#{ids.map { |id| "RECORD_ID()='#{id}'" }.join(",")})"
+      formula = HackclubAirtable.ids_formula(ids)
       [].tap do |found|
         HackclubAirtable.each_page(table, fields: fields, params: { filterByFormula: formula }) { |records| found.concat(records.pluck("fields")) }
       end

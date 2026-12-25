@@ -49,7 +49,7 @@ module Api
 
       def screenshot
         size = choice_param(:size, AirtableScreenshots::SIZES) if params.key?(:size)
-        url = AirtableScreenshots.url(entry.airtable_id, Integer(params[:index], 10), size)
+        url = AirtableScreenshots.url(entry, Integer(params[:index], 10), size)
         raise ActiveRecord::RecordNotFound unless url
 
         expires_in 30.minutes

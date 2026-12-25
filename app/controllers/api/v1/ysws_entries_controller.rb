@@ -4,7 +4,7 @@ module Api
       include GzippedJson
 
       # GET /api/v1/ysws_entries
-      # Returns YSWS project entries from the last 3 months as JSON, cached for 10 minutes.
+      # Returns YSWS project entries from the last 3 months as JSON, prebuilt by RefreshPageDataJob.
       # Use ?all=true to get all entries, prebuilt by RefreshYswsEntriesExportJob.
       # Use ?boba=false to exclude "Boba Drops" entries.
       def index

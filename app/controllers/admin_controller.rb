@@ -6,7 +6,7 @@ class AdminController < ApplicationController
 
   # Lists all users for impersonation selection.
   def users
-    @users = User.order(:email)
+    @users = User.select(:id, :email, :display_name_from_slack, :admin).order(:email)
   end
 
   # Impersonates a user and redirects to their dashboard.

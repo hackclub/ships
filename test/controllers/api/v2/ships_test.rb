@@ -153,14 +153,42 @@ class Api::V2::ShipsTest < ActionDispatch::IntegrationTest
     create_ship("rec1")
     files = [ { "url" => "https://v5.airtableusercontent.com/a", "thumbnails" => { "small" => { "url" => "https://v5.airtableusercontent.com/s" } } },
               { "url" => "https://evilairtable.com/b" } ]
-    with_record("fields" => { "Screenshot" => files }) do
-      get "/api/v2/ships/rec1/screenshots/0"
-      assert_redirected_to "https://v5.airtableusercontent.com/a"
-      get "/api/v2/ships/rec1/screenshots/0?size=small"
-      assert_redirected_to "https://v5.airtableusercontent.com/s"
-      %w[1 2].each { |index| api(:get, "/ships/rec1/screenshots/#{index}", status: 404) }
-      api(:get, "/ships/rec1/screenshots/0?size=huge", status: 400)
+    with_memory_cache do
+      requests = with_airtable([ 200, { records: [ { id: "rec1", fields: { "Screenshot" => files } } ] } ]) do
+        get "/api/v2/ships/rec1/screenshots/0"
+        assert_redirected_to "https://v5.airtableusercontent.com/a"
+        get "/api/v2/ships/rec1/screenshots/0?size=small"
+        assert_redirected_to "https://v5.airtableusercontent.com/s"
+        get "/api/v1/screenshots/rec1?size=small"
+        assert_redirected_to "https://v5.airtableusercontent.com/s"
+        get "/api/v1/screenshots/rec1"
+        assert_redirected_to "https://v5.airtableusercontent.com/a"
+        %w[1 2].each { |index| api(:get, "/ships/rec1/screenshots/#{index}", status: 404) }
+        api(:get, "/ships/rec1/screenshots/0?size=huge", status: 400)
+      end
+      assert_equal 1, requests.size
     end
+  end
+
+  test "one airtable request loads all of an owner's screenshots" do
+    %w[rec1 rec2].each { |id| create_ship(id, email: "ada@example.com", screenshot_url: "https://x/1") }
+    create_ship("rec3", email: "eve@example.com", screenshot_url: "https://x/1")
+    records = %w[rec1 rec2].map { |id| { id: id, fields: { "Screenshot" => [ { url: "https://v5.airtableusercontent.com/#{id}" } ] } } }
+    with_memory_cache do
+      requests = with_airtable([ 200, { records: records } ]) do
+        %w[rec1 rec2].each do |id|
+          get "/api/v1/screenshots/#{id}?size=large"
+          assert_redirected_to "https://v5.airtableusercontent.com/#{id}"
+        end
+      end
+      assert_equal "OR(RECORD_ID()='rec1',RECORD_ID()='rec2')", URI.decode_www_form(requests.sole.query).to_h["filterByFormula"]
+    end
+  end
+
+  test "a screenshot is missing while airtable is down" do
+    create_ship("rec1")
+    with_memory_cache { with_airtable([ 500, {} ]) { get "/api/v1/screenshots/rec1" } }
+    assert_response :not_found
   end
 
   test "mentions are only for the owner" do
@@ -196,13 +224,5 @@ class Api::V2::ShipsTest < ActionDispatch::IntegrationTest
     yield
   ensure
     Rails.cache = original
-  end
-
-  def with_record(record)
-    original = HackclubAirtable.method(:find)
-    HackclubAirtable.define_singleton_method(:find) { |*| record }
-    yield
-  ensure
-    HackclubAirtable.define_singleton_method(:find, original)
   end
 end

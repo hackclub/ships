@@ -57,6 +57,18 @@ class YswsProjectEntry < ApplicationRecord
     changed_since(0).maximum(:change_seq) || 0
   end
 
+  # Two random projects for a user to compare.
+  def self.matchup_for(user)
+    projects = active.where.not(ysws: "Boba Drops").where.not(email: user.email).where("elo_matches_count < 100")
+    # shuffling the whole table is slow, so try a random 1% of it first
+    sample = projects.from("#{quoted_table_name} TABLESAMPLE SYSTEM (1)")
+    [ sample, projects ].each do |scope|
+      pair = scope.order(Arel.sql("RANDOM()")).limit(2).to_a
+      return pair if pair.size == 2
+    end
+    []
+  end
+
   def github_author
     self.class.github_author(github_username, CodeUrl.new(code_url))
   end

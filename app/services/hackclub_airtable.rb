@@ -6,6 +6,9 @@ class HackclubAirtable
   BASE_URL = "https://api.airtable.com/v0".freeze
   OPEN_TIMEOUT = 60
   TIMEOUT = 300
+  # for requests a visitor waits for, since there are only a few web threads
+  QUICK_TIMEOUT = 8
+  PAGE_SIZE = 100
   MAX_ATTEMPTS = 4
   # airtable rejects everything for 30 seconds after a 429
   RETRY_WAIT = 30
@@ -33,6 +36,27 @@ class HackclubAirtable
     # @return [Array<Hash>] Array of record hashes.
     def records(table_name)
       [].tap { |all| each_page(table_name) { |records| all.concat(records) } }
+    end
+
+    # Fetches up to a page of records by ID in one quick request, without retrying.
+    #
+    # @param table_name [String] The table name.
+    # @param ids [Array<String>] Airtable record IDs.
+    # @param fields [Array<String>] Only fetch these fields.
+    # @return [Array<Hash>] The records found, none if Airtable doesn't answer.
+    def find_many(table_name, ids, fields:)
+      response = get(build_url(table_name), { fields: fields, filterByFormula: ids_formula(ids) }, timeout: QUICK_TIMEOUT)
+      raise Error, "Airtable returned #{response.status} for #{table_name}" unless response.success?
+
+      JSON.parse(response.body)["records"]
+    rescue Error, Faraday::Error, JSON::ParserError => e
+      Rails.logger.error "[HackclubAirtable] Error fetching records: #{e.message}"
+      []
+    end
+
+    # @return [String] A filterByFormula matching the records. More than a page of IDs won't fit in a URL.
+    def ids_formula(ids)
+      "OR(#{ids.map { |id| "RECORD_ID()='#{id}'" }.join(",")})"
     end
 
     # Fetches a single record by ID.
@@ -80,8 +104,10 @@ class HackclubAirtable
       end
     end
 
-    def get(url, params = {})
-      connection.get(url, params, "Authorization" => "Bearer #{auth_key}")
+    def get(url, params = {}, timeout: nil)
+      connection.get(url, params, "Authorization" => "Bearer #{auth_key}") do |request|
+        request.options.timeout = request.options.open_timeout = timeout if timeout
+      end
     end
 
     def build_url(table_name)

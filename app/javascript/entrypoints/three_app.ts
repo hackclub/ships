@@ -118,7 +118,7 @@ function showDetails(ship: any | null) {
 <button type="button" class="close" aria-label="${closeLabel}" title="${closeLabel}">
 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
 </button>
-${ship.screenshot ? `<img src="/api/v1/screenshots/${encodeURIComponent(ship.id)}" alt="" onerror="this.remove()">` : ""}
+${ship.screenshot ? `<img src="/api/v1/screenshots/${encodeURIComponent(ship.id)}?size=large" alt="" onerror="this.remove()">` : ""}
 <h2>${Utils.escapeHtml(name)}</h2>
 <p class="muted">${facts.filter(Boolean).join(", ")}</p>
 <p>${Utils.escapeHtml(ship.description)}</p>

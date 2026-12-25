@@ -2,10 +2,10 @@ class HomeController < ApplicationController
   include GzippedJson
 
   def index
-    @ship_count = Rails.cache.fetch("ship_count", expires_in: 15.minutes) { YswsProjectEntry.active.count }
+    @ship_count = ProjectStats.fetch[:total_projects]
   end
 
-  # Data for the homepage globe, cached for 10 minutes.
+  # Data for the homepage globe, prebuilt by RefreshPageDataJob.
   def globe
     export = GlobeExport.new
     expires_in 10.minutes, public: true
