@@ -62,6 +62,12 @@ class PagesTest < ActionDispatch::IntegrationTest
     assert_select "#ship-search", 0
   end
 
+  test "missing assets are never cached" do
+    get "/vite/assets/gone-1.css"
+    assert_response :not_found
+    assert_equal "no-store", response.headers["Cache-Control"]
+  end
+
   test "api docs" do
     get docs_path
     assert_response :success

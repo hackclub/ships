@@ -10,6 +10,10 @@ Rails.application.routes.draw do
   resources :api_keys, only: [ :index, :create, :destroy ]
   post "/regenerate_api_key", to: "docs#regenerate_api_key", as: :regenerate_api_key
   get "/entries/:id/virality", to: "ysws_entries#fetch_virality", as: :fetch_virality
+  missing_asset = ->(_env) { [ 404, { "cache-control" => "no-store" }, [] ] }
+  get "/assets/*path", to: missing_asset, format: false
+  get "/vite/assets/*path", to: missing_asset, format: false
+
   # Define your application routes per the DSL in https://guides.rubyonrails.org/routing.html
 
   # OmniAuth routes - POST-only for security (CSRF protection via omniauth-rails_csrf_protection).

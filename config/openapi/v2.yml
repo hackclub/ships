@@ -1,15 +1,15 @@
 openapi: 3.1.0
 info:
   title: Ships API
-  version: 2.0.0-beta
+  version: 2.0.0
   description: |
-    Every project shipped to a Hack Club YSWS program, as JSON. This version is in beta.
+    Hi! Welcome! Gather around! This is the Ships API, where you can find information about projects shipped to any Hack Club YSWS program for whatever you may need. It's free to use, and you can [create an API key](/api_keys) for more features.
 
     ## Getting started
 
-    Public data needs no key. For webhooks, batch lookups and your own data, [create an API key](/api_keys) and send it as `Authorization: Bearer YOUR_API_KEY`.
+    Pretty much all the public data needs no key. For webhooks, batch lookups and your own data, [create an API key](/api_keys) and send it as `Authorization: Bearer YOUR_API_KEY`.
 
-    Results are in `data`, and missing values are `null`. New fields can appear at any time, so ignore the ones you don't know.
+    Results are in `data`, and missing values are shown as a `null`.
 
     ## Pagination
 
@@ -17,21 +17,27 @@ info:
 
     ## Rate limits
 
+    We have a few common sense ratelimits. These are per IP address, and per API key if you have one. If you need even more data and these ratelimits are not enough, please drop a line in [#hq-engineering](https://hackclub.enterprise.slack.com/archives/C05SVRTCDGV) and we would love to work something out!
+
     | Endpoints | Without a key | With a key |
     | --- | --- | --- |
     | Most | 60 a minute | 600 a minute |
     | Search and autocomplete | 30 a minute | 120 a minute |
     | Exports | 10 an hour | 10 an hour |
 
-    `X-RateLimit-Remaining` and `X-RateLimit-Reset` tell you where you stand. A 429 also has `Retry-After`, in seconds.
+    To make your life easier, we pass along a `X-RateLimit-Remaining` and `X-RateLimit-Reset` to tell you where you stand, so please take that into account! Don't DoS us please :3
 
     ## Errors
 
-    Every error has the same shape. Match on `code`, because `message` can change.
+    Every error has the same shape so you can rely on it to not screw you over too hard. If you are trying to hard code something, match on `code`, because `message` can change depending on whats going on.
 
     ```json
     { "error": { "code": "not_found", "message": "Not found", "param": null, "request_id": "..." } }
     ```
+
+    ## Versioning
+
+    The old v1 API is still available at `https://ships.hackclub.com/api/v1`. It will be retired in sometime soon, so please switch to v2. For the v2 API, we will try to make sure any changes do not break existing implementations. This means that updates will be additive, and we will try to avoid removing or changing existing fields. If we do, then it's time for a v3 baby!
 
     ## Checking webhooks
 
