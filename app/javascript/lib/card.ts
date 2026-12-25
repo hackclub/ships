@@ -27,17 +27,23 @@ function countryHtml(country: string) {
     return image + escapeHtml(name);
 }
 
+function shippedHtml(approvedAt: number) {
+    const date = new Date(approvedAt * 1000);
+    const days = Math.max(Math.floor((Date.now() - date.getTime()) / 86_400_000), 0);
+    const [amount, unit]: [number, Intl.RelativeTimeFormatUnit] =
+        days < 14 ? [days, "day"] : days < 60 ? [Math.floor(days / 7), "week"] : days < 365 ? [Math.floor(days / 30.44), "month"] : [Math.floor(days / 365.25) || 1, "year"];
+    const ago = new Intl.RelativeTimeFormat("en", { numeric: "auto" }).format(-amount, unit);
+    const exact = date.toLocaleDateString("en", { dateStyle: "long", timeZone: "UTC" });
+    return `<p class="shipped muted"><time datetime="${date.toISOString()}" title="${exact}">Shipped ${ago}</time></p>`;
+}
+
 function buildCard(ship: any, older: boolean, onClose: () => void) {
     const name = shipName(ship);
     const closeLabel = older ? "Close" : "Back to globe";
-    const shippedIn = older && ship.approved_at
-        ? new Date(ship.approved_at * 1000).toLocaleDateString("en", { month: "long", year: "numeric" })
-        : "";
     const facts = [
         name === ship.ysws ? "" : escapeHtml(ship.ysws),
         ship.country ? countryHtml(ship.country) : "",
         ship.hours ? `${ship.hours} ${ship.hours === 1 ? "hour" : "hours"}` : "",
-        shippedIn,
     ];
     const links = [externalLink(ship.demo_url, "Demo"), externalLink(ship.code_url, "Code")].filter(Boolean);
 
@@ -49,6 +55,7 @@ function buildCard(ship: any, older: boolean, onClose: () => void) {
 <h2>${escapeHtml(name)}</h2>
 <p class="muted">${facts.filter(Boolean).join(", ")}</p>
 <p>${escapeHtml(ship.description)}</p>
+${ship.approved_at ? shippedHtml(ship.approved_at) : ""}
 ${links.length ? `<p class="actions">${links.join("")}</p>` : ""}
 `;
     const close = card.querySelector("button")!;

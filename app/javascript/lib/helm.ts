@@ -131,8 +131,7 @@ export class Helm {
         this.anchor = anchor && spotAt(anchor);
     }
 
-    /** Returns when it will get there. */
-    flyTo(target: THREE.Vector3, now: number, zoom = 1): number {
+    flyTo(target: THREE.Vector3, now: number, zoom = 1) {
         const to = { ...spotAt(target), zoom };
         const angle = this.position.angleTo(target);
         const cruise = Math.log(clamp(angle * 0.7, BOOM, 1)) / DEPTH;
@@ -151,7 +150,6 @@ export class Helm {
             start: now,
             duration: 900 + 1050 * (up + down),
         };
-        return now + this.flight.duration;
     }
 
     rise(now: number) {

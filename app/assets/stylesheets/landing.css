@@ -228,6 +228,10 @@
   overflow-wrap: anywhere;
 }
 
+#details .shipped {
+  font-size: 0.875rem;
+}
+
 #details .screenshot {
   aspect-ratio: 16 / 10;
   margin-bottom: 1rem;

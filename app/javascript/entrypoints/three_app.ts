@@ -3,6 +3,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 import { loadScreenshot, showCard } from "../lib/card";
 import { setUpSearch } from "../lib/search";
+import { rainbowByAge } from "../lib/rainbow";
 import * as Utils from "../lib/utils";
 import {
     fragmentShader,
@@ -42,8 +43,6 @@ document.addEventListener("DOMContentLoaded", () => {
 const TAP_SLOP = 8;
 /** Zoomed in further than this, dragging looks around instead of moving the globe. */
 const CLOSE = 0.85;
-const SAIL_IN_MS = 2600;
-const SAIL_IN_FROM = 4.5;
 const PANELS = "#details, #random-ship, .topbar, .notice";
 const onPanel = (e: Event) => (e.target as HTMLElement).closest?.(PANELS);
 
@@ -245,17 +244,6 @@ async function buildScene() {
     const sky = new Sky(renderer, perlin, moon);
     scene.add(sky.dome);
 
-    // Ship color configuration - green if created in last month, otherwise white
-    function getShipColor(shipData: any): THREE.Color {
-        const oneMonthAgo = Date.now() / 1000 - 30 * 24 * 60 * 60;
-        
-        if (shipData.approved_at > oneMonthAgo) {
-            return new THREE.Color(0x17a852); // Green for recent ships
-        }
-        
-        return new THREE.Color(0xf1f3f2); // White for older ships
-    }
-
     const loadBoat = async (file: string) => {
         const gltf = await gltfLoader.loadAsync(`/models/${file}`);
         return prepareBoatGeometry((gltf.scene.children[0] as THREE.Mesh).geometry);
@@ -264,7 +252,7 @@ async function buildScene() {
     await worldbuilt(0.7);
     const terrain = new TerrainMap(renderer, material.uniforms.landMap.value, waterLevel(), planetAmplitude());
     await worldbuilt(0.85);
-    const fleet = new Fleet(terrain.waterPoints(shipsData.length, 0.0125), shipsData.map(getShipColor), perlin);
+    const fleet = new Fleet(terrain.waterPoints(shipsData.length, 0.0125), rainbowByAge(shipsData), perlin);
     sea.add(fleet.group);
     let boatsOnGlobe = false;
 
@@ -319,7 +307,6 @@ async function buildScene() {
     const drag = { moved: false, speed: new THREE.Vector2(), at: 0 };
     const pointerRay = new THREE.Raycaster();
     let destination: number | null = null;
-    let sailsInUntil = 0;
     let nextRandom: number | null = null;
     let earlyTap: THREE.Vector3 | null = null;
 
@@ -364,9 +351,7 @@ async function buildScene() {
         olderShip = null;
         if (helm.zoom > CLOSE && !helm.flying && fleet.selected === index) return;
         destination = index;
-        const inSight = fleet.nearby.some((boat) => boat.index === index);
-        const landsAt = helm.flyTo(shipSpot(index), performance.now());
-        sailsInUntil = inSight || Utils.prefersLessMotion() ? 0 : landsAt + SAIL_IN_MS / 2;
+        helm.flyTo(shipSpot(index), performance.now());
     }
 
     function showOlderShip(ship: any) {
@@ -567,8 +552,6 @@ async function buildScene() {
             olderShip = null;
         }
         scrollPos = helm.closeness;
-        const sailing = fleet.selected === destination ? (sailsInUntil - performance.now()) / SAIL_IN_MS : 0;
-        fleet.approach = SAIL_IN_FROM * THREE.MathUtils.clamp(sailing, 0, 1) ** 2;
 
         const night = THREE.MathUtils.smoothstep(helm.zoom, 0.3, 0.75);
         seaUniforms.night.value = night;
