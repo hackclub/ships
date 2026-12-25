@@ -5,7 +5,6 @@
     <ul>
       <% if logged_in? %>
         <li><%= link_to "Projects", dash_path, "aria-current": ("page" if controller_name == "dashboard") %></li>
-        <li><%= link_to "Vote", vote_path, "aria-current": ("page" if controller_name == "voting"), data: { turbo_prefetch: false } %></li>
       <% end %>
       <li><%= link_to "Stats", stats_path, "aria-current": ("page" if controller_name == "stats") %></li>
       <li><%= link_to "API", docs_path, "aria-current": ("page" if controller_name == "docs") %></li>

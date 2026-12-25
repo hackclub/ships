@@ -1,8 +1,6 @@
 class User < ApplicationRecord
   has_encrypted :access_token
   has_many :webhook_subscriptions, dependent: :destroy
-  has_many :elo_matches, dependent: :destroy
-  has_many :project_ratings, dependent: :destroy
   has_many :api_keys, dependent: :destroy
   has_many :webhooks, dependent: :destroy
 

@@ -10,10 +10,6 @@ class YswsProjectEntry < ApplicationRecord
   scope :active, -> { where(deleted_at: nil) }
   scope :deleted, -> { where.not(deleted_at: nil) }
 
-  has_many :elo_matches_as_winner, class_name: "EloMatch", foreign_key: :winner_project_id, dependent: :destroy
-  has_many :elo_matches_as_loser, class_name: "EloMatch", foreign_key: :loser_project_id, dependent: :destroy
-  has_many :project_ratings, foreign_key: :project_id, dependent: :destroy
-
   before_save { assign_attributes(self.class.derived_columns(attributes.symbolize_keys)) }
 
   GITHUB_USERNAME = /\A[a-z\d][a-z\d-]{0,38}\z/i
@@ -55,18 +51,6 @@ class YswsProjectEntry < ApplicationRecord
 
   def self.last_settled_change_seq
     changed_since(0).maximum(:change_seq) || 0
-  end
-
-  # Two random projects for a user to compare.
-  def self.matchup_for(user)
-    projects = active.where.not(ysws: "Boba Drops").where.not(email: user.email).where("elo_matches_count < 100")
-    # shuffling the whole table is slow, so try a random 1% of it first
-    sample = projects.from("#{quoted_table_name} TABLESAMPLE SYSTEM (1)")
-    [ sample, projects ].each do |scope|
-      pair = scope.order(Arel.sql("RANDOM()")).limit(2).to_a
-      return pair if pair.size == 2
-    end
-    []
   end
 
   def github_author

@@ -57,26 +57,6 @@
   color: var(--yellow);
 }
 
-.matchup {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr));
-  gap: 3rem 2.5rem;
-  margin-bottom: 3rem;
-}
-
-.matchup .project h2 {
-  font-size: 1.75rem;
-}
-
-.matchup .project-description {
-  -webkit-line-clamp: 6;
-  line-clamp: 6;
-}
-
-.matchup .project > .button {
-  margin-top: auto;
-}
-
 .columns {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(24rem, 100%), 1fr));
@@ -93,30 +73,6 @@
 
 .standings td {
   overflow-wrap: anywhere;
-}
-
-.rating {
-  max-width: 44rem;
-}
-
-.rating fieldset {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.25rem 1.25rem;
-  margin: 0;
-  padding: 1rem 0;
-  border: 0;
-  border-bottom: 1px solid var(--line);
-}
-
-.rating legend {
-  padding: 1rem 0 0;
-  font-weight: 700;
-}
-
-.rating .actions {
-  margin-top: 1.5rem;
 }
 
 .mentions li {

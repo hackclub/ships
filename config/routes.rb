@@ -3,9 +3,6 @@ Rails.application.routes.draw do
   get "/stats", to: "stats#index", as: :stats
   get "/globe.json", to: "home#globe", as: :globe
   get "/docs", to: "docs#index", as: :docs
-  get "/vote", to: "voting#index", as: :vote
-  get "/vote/rate", to: "voting#rate", as: :vote_rate
-  get "/vote/leaderboard", to: "voting#leaderboard", as: :vote_leaderboard
   get "/docs/v1", to: "docs#v1", as: :docs_v1
   resources :api_keys, only: [ :index, :create, :destroy ]
   post "/regenerate_api_key", to: "docs#regenerate_api_key", as: :regenerate_api_key
@@ -112,18 +109,6 @@ Rails.application.routes.draw do
         get "users", to: "admin#users"
         get "entries", to: "admin#entries"
         get "stats", to: "admin#stats"
-      end
-
-      namespace :voting do
-        # ELO voting
-        get "elo/matchup", to: "elo#matchup"
-        post "elo/vote", to: "elo#vote"
-        get "elo/leaderboard", to: "elo#leaderboard"
-
-        # Star ratings
-        post "ratings", to: "ratings#create"
-        get "ratings/leaderboard", to: "ratings#leaderboard"
-        get "ratings/:project_id", to: "ratings#show"
       end
     end
   end

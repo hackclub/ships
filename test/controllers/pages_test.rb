@@ -80,9 +80,9 @@ class PagesTest < ActionDispatch::IntegrationTest
     user = User.create!(email: "a@example.com", uid: "1", provider: "test", admin: true)
     sign_in user
     YswsProjectEntry.last.update!(email: user.email, demo_url: "javascript:alert(1)")
-    2.times { |i| YswsProjectEntry.create!(airtable_id: "other#{i}", ysws: "Other", email: "b@example.com", playable_url: "javascript:alert(1)", elo_matches_count: 5, ratings_count: 3, ratings_median: 9) }
+    2.times { |i| YswsProjectEntry.create!(airtable_id: "other#{i}", ysws: "Other", email: "b@example.com", playable_url: "javascript:alert(1)") }
 
-    [ dash_path, vote_path, vote_leaderboard_path, api_keys_path, docs_v1_path, admin_path, admin_users_path ].each do |path|
+    [ dash_path, api_keys_path, docs_v1_path, admin_path, admin_users_path ].each do |path|
       get path
       assert_response :success, path
       assert_select "button", "Log out"
@@ -138,15 +138,6 @@ class PagesTest < ActionDispatch::IntegrationTest
       end
       assert_empty queries
     end
-  end
-
-  test "a matchup is two active projects of other people" do
-    user = User.create!(email: "a@example.com", uid: "1", provider: "test")
-    YswsProjectEntry.last.update!(email: user.email)
-    { "other1" => {}, "other2" => {}, "gone" => { deleted_at: Time.current }, "boba" => { ysws: "Boba Drops" } }.each do |id, attributes|
-      YswsProjectEntry.create!(airtable_id: id, ysws: "Ships", email: "b@example.com", **attributes)
-    end
-    5.times { assert_equal %w[other1 other2], YswsProjectEntry.matchup_for(user).map(&:airtable_id).sort }
   end
 
   test "an admin can view as someone from the list" do

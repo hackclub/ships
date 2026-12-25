@@ -318,7 +318,7 @@ Tests need a local Postgres, because v2 uses `pg_trgm`, `tsvector` and sequences
 | v1 `screenshots/:id`, `cached_images/:id` | `/ships/:id/screenshots/:index` |
 | v1 `stats` | `/stats` |
 | v1 `webhook_subscriptions` | `/webhooks` |
-| v1 `voting/*`, `admin/*` | Not in v2. Voting was built for the site (check the logs for other callers), and `admin/users` returns every email in one response |
+| v1 `admin/*` | Not in v2. `admin/users` returns every email in one response |
 | Manifest `GET /api/lookup` | `/ships/lookup` |
 | Manifest `POST /api/draft` | Not in v2 |
 | Otter `/search`, `/autocomplete/*` | `/search`, `/autocomplete` |
