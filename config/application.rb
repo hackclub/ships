@@ -28,6 +28,8 @@ module Ships
     # rack-attack adds itself after this, so its responses pass through here
     config.middleware.use ApiV2Responses
 
+    config.active_storage.variant_processor = :disabled
+
     # Identity provider URL for OAuth
     config.identity = ENV.fetch("IDENTITY_URL", "https://identity.hackclub.com")
   end
