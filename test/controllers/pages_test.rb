@@ -42,6 +42,7 @@ class PagesTest < ActionDispatch::IntegrationTest
     assert_select "html[lang=en]"
     assert_select "head link[rel=canonical][href='https://ships.hackclub.com/']", 1
     assert_select "head meta[property='og:type'][content=website]", 1
+    assert_select "head meta[name=description][property='og:description'][content='🚢 1 Ship, visualised']", 1
     image = css_select("head meta[property='og:image']").sole["content"]
     icons = css_select("link[rel=icon], link[rel=apple-touch-icon]").pluck("href")
     [ URI(image).path, *icons ].each { |path| assert_path_exists Rails.public_path.join(path.delete_prefix("/")) }

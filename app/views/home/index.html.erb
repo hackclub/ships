@@ -1,5 +1,6 @@
 <% content_for :head do %>
   <link rel="canonical" href="https://ships.hackclub.com/">
+  <meta name="description" property="og:description" content="🚢 <%= pluralize(number_with_delimiter(@ship_count), "Ship") %>, visualised">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Ships">
   <meta property="og:url" content="https://ships.hackclub.com/">
