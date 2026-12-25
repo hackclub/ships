@@ -59,7 +59,13 @@ module Api
       def mentions
         raise Error.new(:forbidden, "You can only see mentions of your own ships") unless entry.email.present? && entry.email == current_user.email
 
-        render_data(ProjectMentions.for(entry)[:mentions].map do |mention|
+        found = ProjectMentions.cached(entry)
+        unless found&.key?(:mentions)
+          response.headers["Retry-After"] = found ? "60" : "5"
+          raise Error.new(:unavailable, found ? "Mentions couldn't be loaded, try again in a minute" : "Mentions are being loaded, try again in a few seconds")
+        end
+
+        render_data(found[:mentions].map do |mention|
           {
             source: mention["Source"], date: mention["Date"], headline: mention["Headline"], url: mention["URL"],
             engagement_count: mention["Engagement Count"], engagement_type: mention["Engagement Type"]

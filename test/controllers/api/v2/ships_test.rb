@@ -1,8 +1,11 @@
 require "test_helper"
 require "api_v2_test_helper"
+require "mentions_test_helper"
 
 class Api::V2::ShipsTest < ActionDispatch::IntegrationTest
   include ApiV2TestHelper
+  include ActiveJob::TestHelper
+  include MentionsTestHelper
 
   test "a ship has every field and nothing private" do
     create_user
@@ -164,11 +167,16 @@ class Api::V2::ShipsTest < ActionDispatch::IntegrationTest
     create_ship("rec1", email: "ada@example.com")
     api(:get, "/ships/rec1/mentions", status: 401)
     api(:get, "/ships/rec1/mentions", key: create_key(create_user("eve")), status: 403)
-    original = ProjectMentions.method(:for)
-    ProjectMentions.define_singleton_method(:for) { |_| { mentions: [ { "Source" => "HN", "URL" => "https://x", "Engagement Count" => 3 } ] } }
-    assert_equal [ "HN", 3, nil ], api(:get, "/ships/rec1/mentions", key: create_key(create_user)).sole.values_at("source", "engagement_count", "date")
-  ensure
-    ProjectMentions.define_singleton_method(:for, original) if original
+
+    with_memory_cache do
+      key = create_key(create_user)
+      assert_enqueued_with(job: LoadMentionsJob) { api(:get, "/ships/rec1/mentions", key: key, status: 503) }
+      assert_api_error "unavailable"
+      assert_equal "5", response.headers["Retry-After"]
+
+      load_mentions([ { "Source" => "HN", "URL" => "https://x", "Engagement Count" => 3 } ])
+      assert_equal [ "HN", 3, nil ], api(:get, "/ships/rec1/mentions", key: key).sole.values_at("source", "engagement_count", "date")
+    end
   end
 
   test "nothing is served before the first sync" do

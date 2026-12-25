@@ -115,7 +115,7 @@ Auth is "none" for public and "key" for any API key.
 | `GET /ships` | none | Newest first |
 | `GET /ships/:id` | none | |
 | `GET /ships/:id/screenshots/:index` | none | 302 to Airtable |
-| `GET /ships/:id/mentions` | key | Online mentions, own ships only |
+| `GET /ships/:id/mentions` | key | Online mentions, own ships only. 503 with `Retry-After` while they load |
 | `GET /ships/changes` | none | Created, updated and removed ships since a cursor |
 
 Filters on `GET /ships`: `program`, `country`, `slack_id`, `github_username`, `code_host`, `approved_at`, `updated_at`, `hours`, `github_stars`, `has_demo`, `has_screenshot`. Ranges use suffixes, as in `?hours[gte]=10&approved_at[lt]=2026-12-01`. Repeating a value with commas means "any of", and a leading `-` on `program` excludes it: `?program=-Boba Drops` replaces `boba=false`. Sort with `sort=approved_at|hours|github_stars|updated_at` and `order=asc|desc`.

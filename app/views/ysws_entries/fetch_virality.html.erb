@@ -1,4 +1,5 @@
 <% content_for :title, "Mentions of #{project_name(@entry)}" %>
+<% mentions = @found && @found[:mentions] %>
 
 <main class="page">
   <div class="page-head">
@@ -6,33 +7,41 @@
       <p><%= link_to "Back to your projects", dash_path %></p>
       <h1>Mentions of <%= project_name(@entry) %></h1>
       <p class="lede">
-        <%= pluralize(number_with_delimiter(@entry.github_stars.to_i), "GitHub star") %>,
-        <%= pluralize(@mentions.size, "mention") %> and
-        <%= number_with_delimiter(@total_engagement) %> total engagement.
+        <% if mentions %>
+          <%= pluralize(number_with_delimiter(@entry.github_stars.to_i), "GitHub star") %>,
+          <%= pluralize(number_with_delimiter(mentions.size), "mention") %> and
+          <%= number_with_delimiter(@found[:total_engagement]) %> total engagement.
+        <% else %>
+          <%= pluralize(number_with_delimiter(@entry.github_stars.to_i), "GitHub star") %>.
+        <% end %>
       </p>
     </div>
-    <div class="actions">
-      <% if @cached_at %><span class="muted">Checked <%= time_ago_in_words(@cached_at) %> ago</span><% end %>
-      <%= link_to "Check again", fetch_virality_path(@entry, refresh: true), class: "button", data: { turbo_prefetch: false } %>
-    </div>
+    <% if @found %>
+      <div class="actions">
+        <% if mentions %><span class="muted">Checked <%= time_ago_in_words(@found[:fetched_at]) %> ago</span><% end %>
+        <%= link_to "Check again", fetch_virality_path(@entry, refresh: true), class: "button", data: { turbo_prefetch: false } %>
+      </div>
+    <% end %>
   </div>
 
-  <% if @mentions.empty? %>
+  <% if @found.nil? %>
+    <p role="status" data-controller="reload">Loading mentions. Popular projects can take up to a minute.</p>
+  <% elsif mentions.nil? %>
+    <p role="alert">Mentions could not be loaded. Try again in a few minutes.</p>
+  <% elsif mentions.empty? %>
     <p>No one has posted about this project yet, as far as we can find.</p>
   <% else %>
+    <% shown = mentions.first(YswsEntriesController::MAX_MENTIONS) %>
+    <% if shown.size < mentions.size %><p class="muted">Showing the <%= shown.size %> with the most engagement.</p><% end %>
     <ol class="mentions">
-      <% @mentions.sort_by { |mention| -mention["Engagement Count"].to_i }.each do |mention| %>
+      <% shown.each do |mention| %>
         <% headline = mention["Headline"].presence || mention["URL"] %>
         <li>
           <p class="muted"><%= [ mention["Source"], mention["Date"] ].compact_blank.join(", ") %></p>
           <h3><%= new_tab_link(headline, mention["URL"]) || headline %></h3>
-          <div class="actions">
-            <% if mention["Engagement Count"].to_i.positive? %>
-              <span><%= number_with_delimiter(mention["Engagement Count"]) %> <%= mention["Engagement Type"] %></span>
-            <% end %>
-            <% if mention["Mentions Hack Club?"] %><span>Mentions Hack Club</span><% end %>
-            <%= new_tab_link "Archived copy", mention["Archive URL"] %>
-          </div>
+          <% if mention["Engagement Count"].to_i.positive? %>
+            <p><%= number_with_delimiter(mention["Engagement Count"]) %> <%= mention["Engagement Type"] %></p>
+          <% end %>
         </li>
       <% end %>
     </ol>

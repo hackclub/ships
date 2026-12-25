@@ -1,8 +1,11 @@
 require "test_helper"
 require "sign_in_test_helper"
+require "mentions_test_helper"
 
 class PagesTest < ActionDispatch::IntegrationTest
   include SignInTestHelper
+  include ActiveJob::TestHelper
+  include MentionsTestHelper
 
   self.fixture_table_names = []
 
@@ -83,5 +86,35 @@ class PagesTest < ActionDispatch::IntegrationTest
     get dash_path
     assert_select ".project h2", "b"
     assert_select ".project-image svg.flag", 1
+  end
+
+  test "mentions load in the background" do
+    user = User.create!(email: "a@example.com", uid: "1", provider: "test")
+    entry = YswsProjectEntry.last
+    path = fetch_virality_path(entry)
+    sign_in user
+    get path
+    assert_response :forbidden
+
+    entry.update!(email: user.email)
+    with_memory_cache do
+      assert_enqueued_with(job: LoadMentionsJob) { get path }
+      assert_select "[data-controller=reload]", 1
+
+      load_mentions(Array.new(101) { |i| { "Headline" => "Post #{i}", "URL" => "https://x/#{i}", "Engagement Count" => i } })
+      assert_no_enqueued_jobs(only: LoadMentionsJob) { get path }
+      assert_select "[data-controller=reload]", 0
+      assert_select ".mentions li", 100
+      assert_select ".mentions h3", { text: "Post 100", count: 1 }
+
+      get path, params: { refresh: true }
+      assert_redirected_to path
+      follow_redirect!
+      assert_select "[data-controller=reload]", 1
+
+      assert_raises(HackclubAirtable::Error) { with_airtable([ 403, {} ]) { LoadMentionsJob.perform_now(entry) } }
+      get path
+      assert_select "[role=alert]", /could not be loaded/
+    end
   end
 end
