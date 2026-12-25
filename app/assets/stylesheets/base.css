@@ -163,17 +163,40 @@ code {
 }
 
 .notice {
-  padding: 0.75rem clamp(1rem, 4vw, 3rem);
-  background: var(--raised);
+  position: fixed;
+  top: 4.5rem;
+  left: 50%;
+  z-index: 20;
+  width: max-content;
+  max-width: calc(100vw - 2rem);
+  margin: 0;
+  padding: 0.4rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 1.25rem;
+  background: rgb(17 17 63 / 0.85);
+  backdrop-filter: blur(10px);
+  font-size: 0.9375rem;
+  text-align: center;
+  translate: -50% 0;
+  animation: notice 6s ease-out forwards;
+}
+
+.notice:hover {
+  animation-play-state: paused;
 }
 
 .notice-alert {
-  background: var(--red);
-  color: #fff;
-  font-weight: 700;
+  border-color: var(--red);
 }
 
-.notice-viewing {
+@keyframes notice {
+  0% { opacity: 0; transform: translateY(-0.5rem); }
+  4%, 94% { opacity: 1; transform: none; }
+  100% { opacity: 0; visibility: hidden; }
+}
+
+.viewing-as {
+  padding: 0.75rem clamp(1rem, 4vw, 3rem);
   display: flex;
   flex-wrap: wrap;
   align-items: center;

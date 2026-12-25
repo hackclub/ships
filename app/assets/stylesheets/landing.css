@@ -4,7 +4,7 @@
 }
 
 .home .topbar,
-.home .notice {
+.home .viewing-as {
   position: relative;
   z-index: 10;
 }

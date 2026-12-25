@@ -13,7 +13,7 @@
     <link rel="preload" href="https://assets.hackclub.com/fonts/Phantom_Sans_0.7/Regular.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="https://assets.hackclub.com/fonts/Phantom_Sans_0.7/Bold.woff2" as="font" type="font/woff2" crossorigin>
 
-    <%= javascript_importmap_tags %>
+    <%= javascript_importmap_tags unless controller_name == "home" %>
     <%= vite_client_tag %>
     <%= vite_stylesheet_tag "application", "data-turbo-track": "reload" %>
     <%= yield :head %>
@@ -21,14 +21,14 @@
 
   <body class="<%= controller_name %>">
     <% if impersonating? %>
-      <div class="notice notice-viewing">
+      <div class="viewing-as">
         <span>Viewing as <strong><%= current_user.display_name %></strong></span>
         <%= button_to "Stop viewing", admin_stop_impersonating_path, method: :delete, class: "button", data: { turbo: false } %>
       </div>
     <% end %>
     <%= render "shared/topbar" %>
-    <% if notice.present? %><p class="notice" role="status"><%= notice %></p><% end %>
-    <% if alert.present? %><p class="notice notice-alert" role="alert"><%= alert %></p><% end %>
+    <% if notice.present? %><p class="notice" role="status" data-turbo-temporary><%= notice %></p><% end %>
+    <% if alert.present? %><p class="notice notice-alert" role="alert" data-turbo-temporary><%= alert %></p><% end %>
     <%= yield %>
   </body>
 </html>
