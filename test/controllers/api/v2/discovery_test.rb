@@ -20,6 +20,8 @@ class Api::V2::DiscoveryTest < ActionDispatch::IntegrationTest
     assert_equal 1, response.parsed_body["pagination"]["page"]
     api(:get, "/search?q=weather&program=boba-drops")
     assert_equal 0, response.parsed_body.dig("pagination", "total")
+    assert_empty api(:get, "/search?q=weather&page=2")
+    assert_equal 1, response.parsed_body.dig("pagination", "total")
     api(:get, "/search", status: 400)
     api(:get, "/search?q=x&page=0", status: 400)
   end

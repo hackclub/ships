@@ -9,10 +9,10 @@ module Api
       def index
         page = number_param(:page, 1, 1..MAX_PAGE)
         per_page = number_param(:per_page, 20, 1..MAX_LIMIT)
-        results, total = ShipSearch.new(text_param(:q)).results(ShipFilter.apply(YswsProjectEntry.active, request.query_parameters), page: page, per_page: per_page)
+        results, scores, total = ShipSearch.new(text_param(:q)).results(ShipFilter.apply(YswsProjectEntry.active, request.query_parameters), page: page, per_page: per_page)
         ships = ShipSerializer.many(results)
 
-        render_data(ships.zip(results).map { |ship, row| ship.merge(score: row.score.to_f.round(4)) }, pagination: { page: page, per_page: per_page, total: total })
+        render_data(ships.zip(scores).map { |ship, score| ship.merge(score: score.to_f.round(4)) }, pagination: { page: page, per_page: per_page, total: total })
       end
 
       def autocomplete

@@ -8,13 +8,13 @@ class ShipSearch
     @query = query.gsub(/\b(user|slack):(\S+)/) { @filters[FILTERS[$1]] = $2; "" }.squish
   end
 
-  # @return [Array(Array<YswsProjectEntry>, Integer)] One page of ships with a score, and how many there are.
+  # @return [Array(Array<YswsProjectEntry>, Array<Numeric>, Integer)] One page of ships, their scores, and how many match in total.
   def results(scope, page:, per_page:)
     scope = ShipFilter.apply(scope, @filters)
     scope = scope.merge(matches) if @query.present?
-    order = @query.present? ? "score DESC, approved_at DESC NULLS LAST, id DESC" : "approved_at DESC NULLS LAST, id DESC"
-    rows = scope.select(*YswsProjectEntry.column_names, Arel.sql("#{score} AS score")).order(Arel.sql(order)).limit(per_page).offset((page - 1) * per_page).to_a
-    [ rows, scope.count ]
+    hits = page_of_hits(scope.select(:id, :approved_at, score), per_page, (page - 1) * per_page)
+    total = hits.first&.last || (page > 1 ? scope.count : 0)
+    [ YswsProjectEntry.in_order_of(:id, hits.map(&:first)).to_a, hits.map(&:second), total ]
   end
 
   def suggest(type, limit)
@@ -22,6 +22,15 @@ class ShipSearch
   end
 
   private
+
+  def page_of_hits(matched, limit, offset)
+    YswsProjectEntry.transaction do
+      # at the default cost postgres skips the indexes and unpacks every ship's search_vector
+      YswsProjectEntry.connection.execute("SET LOCAL random_page_cost = 1.1")
+      YswsProjectEntry.with(matches: matched).from("matches").order(Arel.sql("score DESC, approved_at DESC NULLS LAST, id DESC")).limit(limit).offset(offset)
+        .pluck(Arel.sql("id"), Arel.sql("score"), Arel.sql("(SELECT COUNT(*) FROM matches)"))
+    end
+  end
 
   def sql(template)
     YswsProjectEntry.sanitize_sql([ template, { q: @query, like: "%#{YswsProjectEntry.sanitize_sql_like(@query)}%", prefix: "#{YswsProjectEntry.sanitize_sql_like(@query)}%" } ])
@@ -35,11 +44,11 @@ class ShipSearch
   end
 
   def score
-    return "0" if @query.blank?
+    return Arel.sql("0 AS score") if @query.blank?
 
-    sql(<<~SQL.squish)
+    Arel.sql(sql(<<~SQL.squish))
       (ts_rank_cd(search_vector, websearch_to_tsquery('english', :q), 32) + similarity(COALESCE(repo_name, ''), :q) +
-        similarity(COALESCE(github_login, ''), :q) / 2 + CASE WHEN LOWER(repo_name) = LOWER(:q) THEN 1 ELSE 0 END)
+        similarity(COALESCE(github_login, ''), :q) / 2 + CASE WHEN LOWER(repo_name) = LOWER(:q) THEN 1 ELSE 0 END) AS score
     SQL
   end
 
