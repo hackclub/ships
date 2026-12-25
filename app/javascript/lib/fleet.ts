@@ -24,6 +24,8 @@ export class Fleet {
     readonly count: number;
     readonly group = new THREE.Group();
     selected: number | null = null;
+    /** how far the selected boat still has to sail to its spot, in sea units */
+    approach = 0;
     nearby: NearbyBoat[] = [];
     private readonly quaternions: THREE.Quaternion[];
     private regions: { center: THREE.Vector3; mesh: THREE.InstancedMesh }[] = [];
@@ -154,6 +156,7 @@ export class Fleet {
         this.nearby.forEach(({ index, position }, order) => {
             quaternion.copy(this.quaternions[index]).premultiply(turn);
             bow.set(1, 0, 0).applyQuaternion(quaternion).setY(0).normalize();
+            if (index === this.selected) position.addScaledVector(bow, -this.approach);
             if (order < HULLS) {
                 hulls.value[order].set(position.x, position.z, bow.x, bow.z);
                 hullColors.value[order].copy(this.colors[index]);

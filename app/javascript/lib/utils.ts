@@ -134,6 +134,8 @@ export function interpolateOklab(
 }
 //#endregion
 
+export const prefersLessMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 export function escapeHtml(text: unknown): string {
     return String(text ?? "").replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 }

@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
-import { describeCountry } from "../lib/countries";
+import { loadScreenshot, showCard } from "../lib/card";
 import { setUpSearch } from "../lib/search";
 import * as Utils from "../lib/utils";
 import {
@@ -42,6 +42,8 @@ document.addEventListener("DOMContentLoaded", () => {
 const TAP_SLOP = 8;
 /** Zoomed in further than this, dragging looks around instead of moving the globe. */
 const CLOSE = 0.85;
+const SAIL_IN_MS = 2600;
+const SAIL_IN_FROM = 4.5;
 const PANELS = "#details, #random-ship, .topbar, .notice";
 const onPanel = (e: Event) => (e.target as HTMLElement).closest?.(PANELS);
 
@@ -52,7 +54,7 @@ let olderShip: any | null = null;
 
 function leaveShip() {
     if (olderShip) olderShip = null;
-    else if (helm.zoom > 0) helm.rise(performance.now());
+    else if (helm.arriving || helm.zoom > 0) helm.rise(performance.now());
 }
 
 window.addEventListener("keydown", (e) => {
@@ -71,7 +73,7 @@ window.addEventListener("keydown", (e) => {
 
 /** Flips up and to the left, then rolls back to where it started. */
 function rollDice(dice: SVGElement) {
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (Utils.prefersLessMotion()) return;
 
     const pose = (x: number, y: number, flip: number, roll: number) =>
         `perspective(300px) translate(${x}px, ${y}px) rotateX(${flip}deg) rotateZ(${roll}deg)`;
@@ -85,46 +87,6 @@ function rollDice(dice: SVGElement) {
         ],
         { duration: 1000 },
     );
-}
-
-function countryHtml(country: string) {
-    const { name, flag } = describeCountry(country);
-    const image = flag ? `<img class="country-flag" src="${flag}" alt="" onerror="this.remove()"> ` : "";
-    return image + Utils.escapeHtml(name);
-}
-
-function showDetails(ship: any | null) {
-    const details = document.getElementById("details")!;
-    if (!ship) {
-        details.innerHTML = "";
-        return;
-    }
-
-    const name = Utils.shipName(ship);
-    const older = ship === olderShip;
-    const closeLabel = older ? "Close" : "Back to globe";
-    const shippedIn = older && ship.approved_at
-        ? new Date(ship.approved_at * 1000).toLocaleDateString("en", { month: "long", year: "numeric" })
-        : "";
-    const facts = [
-        name === ship.ysws ? "" : Utils.escapeHtml(ship.ysws),
-        ship.country ? countryHtml(ship.country) : "",
-        ship.hours ? `${ship.hours} ${ship.hours === 1 ? "hour" : "hours"}` : "",
-        shippedIn,
-    ];
-    const links = [Utils.externalLink(ship.demo_url, "Demo"), Utils.externalLink(ship.code_url, "Code")].filter(Boolean);
-
-    details.innerHTML = `
-<button type="button" class="close" aria-label="${closeLabel}" title="${closeLabel}">
-<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
-</button>
-${ship.screenshot ? `<img src="/api/v1/screenshots/${encodeURIComponent(ship.id)}?size=large" alt="" onerror="this.remove()">` : ""}
-<h2>${Utils.escapeHtml(name)}</h2>
-<p class="muted">${facts.filter(Boolean).join(", ")}</p>
-<p>${Utils.escapeHtml(ship.description)}</p>
-${links.length ? `<p class="actions">${links.join("")}</p>` : ""}
-`;
-    details.querySelector("button")!.addEventListener("click", leaveShip);
 }
 
 // Cache expiry time in milliseconds (1 hour)
@@ -357,6 +319,8 @@ async function buildScene() {
     const drag = { moved: false, speed: new THREE.Vector2(), at: 0 };
     const pointerRay = new THREE.Raycaster();
     let destination: number | null = null;
+    let sailsInUntil = 0;
+    let nextRandom: number | null = null;
     let earlyTap: THREE.Vector3 | null = null;
 
     const onScreen = (x: number, y: number) =>
@@ -400,7 +364,9 @@ async function buildScene() {
         olderShip = null;
         if (helm.zoom > CLOSE && !helm.flying && fleet.selected === index) return;
         destination = index;
-        helm.flyTo(shipSpot(index), performance.now());
+        const inSight = fleet.nearby.some((boat) => boat.index === index);
+        const landsAt = helm.flyTo(shipSpot(index), performance.now());
+        sailsInUntil = inSight || Utils.prefersLessMotion() ? 0 : landsAt + SAIL_IN_MS / 2;
     }
 
     function showOlderShip(ship: any) {
@@ -408,15 +374,22 @@ async function buildScene() {
         if (helm.zoom > 0) helm.rise(performance.now());
     }
 
-    function flyToRandomShip() {
+    function pickNextRandom() {
+        nextRandom ??= Math.floor(Math.random() * fleet.count);
+        loadScreenshot(shipsData[nextRandom]);
+    }
+
+    async function flyToRandomShip() {
         if (!boatsOnGlobe || fleet.count === 0) return;
 
         const current = helm.flying ? destination : fleet.selected;
-        let index = Math.floor(Math.random() * fleet.count);
-        if (fleet.count > 1 && index === current) {
-            index = (index + 1 + Math.floor(Math.random() * (fleet.count - 1))) % fleet.count;
-        }
+        let index = nextRandom ?? Math.floor(Math.random() * fleet.count);
+        if (index === current) index = (index + 1) % fleet.count;
+        nextRandom = null;
         flyToShip(index);
+
+        await loadScreenshot(shipsData[index])?.decode().catch(() => {});
+        if (destination === index) pickNextRandom();
     }
 
     function tap(event: PointerEvent) {
@@ -440,6 +413,8 @@ async function buildScene() {
         rollDice(randomShipButton.querySelector("svg")!);
         flyToRandomShip();
     });
+
+    for (const hint of ["pointerenter", "focus"]) randomShipButton?.addEventListener(hint, pickNextRandom);
 
     window.addEventListener(
         "wheel",
@@ -592,6 +567,8 @@ async function buildScene() {
             olderShip = null;
         }
         scrollPos = helm.closeness;
+        const sailing = fleet.selected === destination ? (sailsInUntil - performance.now()) / SAIL_IN_MS : 0;
+        fleet.approach = SAIL_IN_FROM * THREE.MathUtils.clamp(sailing, 0, 1) ** 2;
 
         const night = THREE.MathUtils.smoothstep(helm.zoom, 0.3, 0.75);
         seaUniforms.night.value = night;
@@ -606,10 +583,11 @@ async function buildScene() {
         moveCamera();
         camera.updateMatrixWorld();
 
-        const ship = olderShip ?? (fleet.selected !== null && helm.zoom > CLOSE ? shipsData[fleet.selected] : null);
+        const boat = helm.arriving ? destination : helm.zoom > CLOSE ? fleet.selected : null;
+        const ship = olderShip ?? (boat === null ? null : shipsData[boat]);
         if (ship !== shownShip) {
             shownShip = ship;
-            showDetails(ship);
+            showCard(ship, ship === olderShip, leaveShip);
         }
 
         updateSea(time / 1000);

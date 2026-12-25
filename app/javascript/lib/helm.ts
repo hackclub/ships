@@ -71,6 +71,11 @@ export class Helm {
         return this.flight !== null;
     }
 
+    /** flying to a ship, rather than back up to the globe */
+    get arriving() {
+        return this.flight !== null && this.flight.to.zoom > 0;
+    }
+
     get landing() {
         return this.flight !== null && this.updatedAt - this.flight.start >= this.flight.climb * this.flight.duration;
     }
@@ -126,7 +131,8 @@ export class Helm {
         this.anchor = anchor && spotAt(anchor);
     }
 
-    flyTo(target: THREE.Vector3, now: number, zoom = 1) {
+    /** Returns when it will get there. */
+    flyTo(target: THREE.Vector3, now: number, zoom = 1): number {
         const to = { ...spotAt(target), zoom };
         const angle = this.position.angleTo(target);
         const cruise = Math.log(clamp(angle * 0.7, BOOM, 1)) / DEPTH;
@@ -145,6 +151,7 @@ export class Helm {
             start: now,
             duration: 900 + 1050 * (up + down),
         };
+        return now + this.flight.duration;
     }
 
     rise(now: number) {
