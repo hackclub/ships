@@ -4,7 +4,7 @@
   <nav aria-label="Main" data-turbo="<%= controller_name != "home" %>">
     <ul>
       <% if logged_in? %>
-        <li><%= link_to "Your projects", dash_path, "aria-current": ("page" if controller_name == "dashboard") %></li>
+        <li><%= link_to "Projects", dash_path, "aria-current": ("page" if controller_name == "dashboard") %></li>
         <li><%= link_to "Vote", vote_path, "aria-current": ("page" if controller_name == "voting"), data: { turbo_prefetch: false } %></li>
       <% end %>
       <li><%= link_to "Stats", stats_path, "aria-current": ("page" if controller_name == "stats") %></li>
@@ -14,11 +14,12 @@
       <% end %>
     </ul>
   </nav>
+  <%= yield :topbar %>
   <ul class="topbar-account">
     <% if logged_in? %>
       <li><%= button_to "Log out", logout_path, method: :delete, data: { turbo: false } %></li>
     <% else %>
-      <li><%= link_to "Sign in with Hack Club", "/auth/hack_club", data: { turbo: false } %></li>
+      <li><%= link_to "Sign in here", "/auth/hack_club", data: { turbo: false } %></li>
     <% end %>
   </ul>
 </header>

@@ -32,7 +32,7 @@ class PagesTest < ActionDispatch::IntegrationTest
     [ root_path, stats_path, docs_v1_path ].each do |path|
       get path
       assert_response :success, path
-      assert_select "a", "Sign in with Hack Club"
+      assert_select "a", "Sign in here"
       assert_select "button", { text: "Log out", count: 0 }
     end
   end
@@ -49,6 +49,14 @@ class PagesTest < ActionDispatch::IntegrationTest
 
     get stats_path
     assert_select "link[rel=canonical]", 0
+  end
+
+  test "only the homepage has the ship search" do
+    get root_path
+    assert_select ".topbar form#ship-search[hidden] input[role=combobox][aria-controls=ship-results]", 1
+
+    get stats_path
+    assert_select "#ship-search", 0
   end
 
   test "api docs" do

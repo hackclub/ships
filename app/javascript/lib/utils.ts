@@ -138,6 +138,10 @@ export function escapeHtml(text: unknown): string {
     return String(text ?? "").replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 }
 
+export function shipName(ship: any): string {
+    return ship.name ?? ship.code_url?.match(/github\.com\/[^/]+\/([^/?#]+)/)?.[1].replace(/\.git$/, "") ?? ship.ysws ?? "Untitled";
+}
+
 export function externalLink(url: string | undefined, label: string): string {
     if (!url || !/^https?:\/\//i.test(url)) return "";
     return `<a href="${escapeHtml(url)}" target="_blank" rel="noopener">${label}</a>`;

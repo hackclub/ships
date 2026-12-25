@@ -8,6 +8,20 @@
   <meta property="og:image:alt" content="The Hack Club flag beside a globe covered in little boats">
 <% end %>
 
+<% content_for :topbar do %>
+  <form id="ship-search" role="search" hidden>
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true">
+      <circle cx="10.5" cy="10.5" r="6.5" />
+      <path d="M15.5 15.5 21 21" />
+    </svg>
+    <input type="text" role="combobox" aria-label="Find a ship" title="Find a ship" aria-expanded="false" aria-controls="ship-results" aria-autocomplete="list" placeholder="Find a ship" maxlength="200" enterkeyhint="go" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+    <div class="search-panel" hidden>
+      <div id="ship-results" role="listbox" aria-label="Ships"></div>
+      <p role="status" class="muted"></p>
+    </div>
+  </form>
+<% end %>
+
 <div id="app">
   <canvas></canvas>
 

@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 import { describeCountry } from "../lib/countries";
+import { setUpSearch } from "../lib/search";
 import * as Utils from "../lib/utils";
 import {
     fragmentShader,
@@ -46,16 +47,23 @@ const onPanel = (e: Event) => (e.target as HTMLElement).closest?.(PANELS);
 
 const helm = new Helm();
 let scrollPos = 0;
+/** A ship found by searching that is too old to have a boat. */
+let olderShip: any | null = null;
+
+function leaveShip() {
+    if (olderShip) olderShip = null;
+    else if (helm.zoom > 0) helm.rise(performance.now());
+}
 
 window.addEventListener("keydown", (e) => {
-    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.metaKey || e.ctrlKey || e.altKey || e.target instanceof HTMLInputElement) return;
     const pushes: Record<string, [number, number]> = {
         ArrowLeft: [0.8, 0],
         ArrowRight: [-0.8, 0],
         ArrowUp: [0, 0.8],
         ArrowDown: [0, -0.8],
     };
-    if (e.key === "Escape" && helm.zoom > 0) helm.rise(performance.now());
+    if (e.key === "Escape") leaveShip();
     else if (e.key === "+" || e.key === "=") helm.zoomBy(0.08, null);
     else if (e.key === "-") helm.zoomBy(-0.08, null);
     else if (pushes[e.key]) helm.fling(...pushes[e.key]);
@@ -92,16 +100,22 @@ function showDetails(ship: any | null) {
         return;
     }
 
-    const name = ship.code_url?.match(/github\.com\/[^/]+\/([^/?#]+)/)?.[1].replace(/\.git$/, "") ?? ship.ysws;
+    const name = Utils.shipName(ship);
+    const older = ship === olderShip;
+    const closeLabel = older ? "Close" : "Back to globe";
+    const shippedIn = older && ship.approved_at
+        ? new Date(ship.approved_at * 1000).toLocaleDateString("en", { month: "long", year: "numeric" })
+        : "";
     const facts = [
         name === ship.ysws ? "" : Utils.escapeHtml(ship.ysws),
         ship.country ? countryHtml(ship.country) : "",
         ship.hours ? `${ship.hours} ${ship.hours === 1 ? "hour" : "hours"}` : "",
+        shippedIn,
     ];
     const links = [Utils.externalLink(ship.demo_url, "Demo"), Utils.externalLink(ship.code_url, "Code")].filter(Boolean);
 
     details.innerHTML = `
-<button type="button" class="close" aria-label="Back to globe" title="Back to globe">
+<button type="button" class="close" aria-label="${closeLabel}" title="${closeLabel}">
 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
 </button>
 ${ship.screenshot ? `<img src="/api/v1/screenshots/${encodeURIComponent(ship.id)}" alt="" onerror="this.remove()">` : ""}
@@ -110,7 +124,7 @@ ${ship.screenshot ? `<img src="/api/v1/screenshots/${encodeURIComponent(ship.id)
 <p>${Utils.escapeHtml(ship.description)}</p>
 ${links.length ? `<p class="actions">${links.join("")}</p>` : ""}
 `;
-    details.querySelector("button")!.addEventListener("click", () => helm.rise(performance.now()));
+    details.querySelector("button")!.addEventListener("click", leaveShip);
 }
 
 // Cache expiry time in milliseconds (1 hour)
@@ -300,6 +314,7 @@ async function buildScene() {
             fleet.addGlobeModel(geometry, planet);
             boatsOnGlobe = true;
             if (randomShipButton && fleet.count > 0) randomShipButton.hidden = false;
+            setUpSearch(shipsData, flyToShip, showOlderShip);
         })
         .catch(logFailure);
     Promise.all(["ship_lod_mid.glb", "ship_lod_far.glb", "ship_lod_high.glb"].map(loadBoat))
@@ -382,8 +397,15 @@ async function buildScene() {
     }
 
     function flyToShip(index: number) {
+        olderShip = null;
+        if (helm.zoom > CLOSE && !helm.flying && fleet.selected === index) return;
         destination = index;
         helm.flyTo(shipSpot(index), performance.now());
+    }
+
+    function showOlderShip(ship: any) {
+        olderShip = ship;
+        if (helm.zoom > 0) helm.rise(performance.now());
     }
 
     function flyToRandomShip() {
@@ -565,7 +587,10 @@ async function buildScene() {
         helm.update(performance.now());
         if (helm.zoom < 0.7) fleet.selected = null;
         else if (helm.landing) fleet.selected = destination;
-        else if (!helm.flying && helm.zoom > 0.8 && boatsOnGlobe) fleet.selected ??= shipNear(helm.position);
+        else if (!helm.flying && helm.zoom > 0.8 && boatsOnGlobe) {
+            fleet.selected ??= shipNear(helm.position);
+            olderShip = null;
+        }
         scrollPos = helm.closeness;
 
         const night = THREE.MathUtils.smoothstep(helm.zoom, 0.3, 0.75);
@@ -581,7 +606,7 @@ async function buildScene() {
         moveCamera();
         camera.updateMatrixWorld();
 
-        const ship = fleet.selected !== null && helm.zoom > CLOSE ? shipsData[fleet.selected] : null;
+        const ship = olderShip ?? (fleet.selected !== null && helm.zoom > CLOSE ? shipsData[fleet.selected] : null);
         if (ship !== shownShip) {
             shownShip = ship;
             showDetails(ship);
