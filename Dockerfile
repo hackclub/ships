@@ -5,14 +5,15 @@
 # docker build -t ships .
 # docker run -d -p 8743:8743 -e RAILS_MASTER_KEY=<value from config/master.key> --name ships ships
 
-FROM dhi.io/ruby:4-dev AS build
+FROM dhi.io/ruby:4.0-dev AS build
 
 WORKDIR /rails
 
 ENV RAILS_ENV="production" \
     BUNDLE_DEPLOYMENT="1" \
     BUNDLE_PATH="/usr/local/bundle" \
-    BUNDLE_WITHOUT="development:test"
+    BUNDLE_WITHOUT="development:test" \
+    BUNDLE_VERSION="system"
 
 COPY --from=dhi.io/bun:1-dev /usr/bin/bun /usr/local/bin/bun
 
@@ -34,7 +35,7 @@ RUN SECRET_KEY_BASE_DUMMY=1 ./bin/rails assets:precompile && \
     mkdir -p /usr/local/lib && cp /usr/lib/*-linux-gnu/libjemalloc.so.2 /usr/local/lib/
 
 # hardened runtime: no shell or package manager, runs as nonroot (65532)
-FROM dhi.io/ruby:4 AS runtime
+FROM dhi.io/ruby:4.0 AS runtime
 
 WORKDIR /rails
 
@@ -42,6 +43,7 @@ ENV RAILS_ENV="production" \
     BUNDLE_DEPLOYMENT="1" \
     BUNDLE_PATH="/usr/local/bundle" \
     BUNDLE_WITHOUT="development:test" \
+    BUNDLE_VERSION="system" \
     LD_PRELOAD="/usr/local/lib/libjemalloc.so.2"
 
 COPY --from=build /usr/local/lib/libjemalloc.so.2 /usr/local/lib/libjemalloc.so.2
