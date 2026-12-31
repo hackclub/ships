@@ -90,13 +90,10 @@ module Api
         parsed = urls.map { |url| CodeUrl.new(url) }
         parsed.zip(urls) { |code_url, url| invalid(params.key?(:code_urls) ? :code_urls : :code_url, "#{url.truncate(100)} isn't a URL") unless code_url.canonical }
 
-        scope = YswsProjectEntry.active.order(Arel.sql("approved_at DESC NULLS LAST, id DESC"))
         synced_at = ShipSerializer.time(SyncState.last_synced_at)
-        found = parsed.map do |code_url|
-          ships = scope.where(canonical_code_url: code_url.canonical).limit(MAX_MATCHES).to_a
-          related = code_url.repo_key ? scope.where(repo_key: code_url.repo_key).where.not(canonical_code_url: code_url.canonical).limit(MAX_RELATED).to_a : []
-          [ ships, related ]
-        end
+        ships = entries_by_position(parsed, "canonical_code_url = wanted.canonical", MAX_MATCHES)
+        related = entries_by_position(parsed, "repo_key = wanted.repo_key AND canonical_code_url != wanted.canonical", MAX_RELATED)
+        found = parsed.each_index.map { |index| [ ships.fetch(index + 1, []), related.fetch(index + 1, []) ] }
         serialized = ShipSerializer.many(found.flatten.uniq).index_by { |ship| ship[:id] }
 
         urls.zip(parsed, found).map do |url, code_url, (ships, related)|
@@ -106,6 +103,17 @@ module Api
             synced_at: synced_at
           }
         end
+      end
+
+      # positions count from 1
+      def entries_by_position(code_urls, condition, limit)
+        matches = YswsProjectEntry.active.where(condition).order(Arel.sql("approved_at DESC NULLS LAST, id DESC")).limit(limit)
+        YswsProjectEntry.find_by_sql([ <<~SQL, code_urls.map(&:canonical), code_urls.map(&:repo_key) ]).group_by(&:position)
+          SELECT wanted.position, ships.*
+          FROM unnest(ARRAY[?]::text[], ARRAY[?]::text[]) WITH ORDINALITY AS wanted(canonical, repo_key, position)
+          CROSS JOIN LATERAL (#{matches.to_sql}) AS ships
+          ORDER BY wanted.position, ships.approved_at DESC NULLS LAST, ships.id DESC
+        SQL
       end
     end
   end

@@ -115,6 +115,26 @@ class Api::V2::ShipsTest < ActionDispatch::IntegrationTest
     [ [], "x", [ 1 ], [ "nope" ], urls * 51 ].each { |bad| api(:post, "/ships/lookup", { code_urls: bad }, key: key, status: 400) }
   end
 
+  test "batch lookup matches single lookups without a query per URL" do
+    create_ship("rec1", code_url: "https://github.com/ada/thing", approved_at: 2.days.ago)
+    create_ship("rec2", code_url: "https://github.com/ada/thing", approved_at: 1.day.ago)
+    create_ship("rec3", code_url: "https://github.com/ada/thing", approved_at: nil)
+    create_ship("rec4", code_url: "https://github.com/ada/thing/blob/main/a.step")
+    create_ship("rec5", code_url: "https://example.com/o'brien?")
+    urls = %w[https://github.com/ada/thing https://github.com/ada/thing/blob/main/a.step https://example.com/o'brien? https://github.com/x/y https://github.com/ada/thing]
+    key = create_key(create_user)
+
+    results = api(:post, "/ships/lookup", { code_urls: urls }, key: key)
+    assert_equal urls.map { |url| api(:get, "/ships/lookup?#{{ code_url: url }.to_query}") }, results
+    assert_equal %w[rec2 rec1 rec3], results.first["ships"].pluck("id")
+    assert_equal %w[rec4], results.first["related"].pluck("id")
+    assert_equal %w[rec2 rec1 rec3], results.second["related"].pluck("id")
+
+    assert_queries_match(/FROM "ysws_project_entries"/, count: 2) do
+      api(:post, "/ships/lookup", { code_urls: urls * 20 }, key: key)
+    end
+  end
+
   test "changes" do
     kept, gone = create_ship("rec1"), create_ship("rec2")
     changes = api(:get, "/ships/changes?limit=1")
