@@ -6,7 +6,7 @@ class ShipsExport
   BATCH_SIZE = 250
 
   def self.read
-    Rails.cache.read(CACHE_KEY)
+    ExportStore.read(CACHE_KEY)
   end
 
   def self.refresh
@@ -18,6 +18,6 @@ class ShipsExport
       ShipSerializer.many(batch.to_a).each { |ship| gzip << ship.to_json << "\n" }
     end
     gzip.finish
-    { cursor: cursor, gzip: io.string }.tap { |export| Rails.cache.write(CACHE_KEY, export, compress: false) }
+    { cursor: cursor, gzip: io.string }.tap { |export| ExportStore.write(CACHE_KEY, export) }
   end
 end

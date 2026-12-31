@@ -14,11 +14,11 @@ class YswsEntriesExport
   end
 
   def read
-    Rails.cache.read(cache_key)
+    ExportStore.read(cache_key)
   end
 
   def refresh
-    build.tap { |gzip| Rails.cache.write(cache_key, gzip, expires_in: (1.hour unless @all), compress: false) }
+    build.tap { |gzip| ExportStore.write(cache_key, gzip, expires_in: (1.hour unless @all)) }
   end
 
   private
